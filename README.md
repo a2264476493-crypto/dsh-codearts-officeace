@@ -10,7 +10,7 @@
 
 > **非官方第三方衍生插件**：码道部分基于上游 [`elegant01/dsh-codearts`](https://github.com/elegant01/dsh-codearts)（MIT）再分发并保留其署名与许可；果办（OfficeAce）provider 为本项目新增。本项目与华为云 / OfficeAce / CodeArts / DeepSeek 均无隶属关系，也未获其授权或认可。
 >
-> ⚠️ **不要与官方 `dsh-codearts` 同时安装**：两者都注册 `codearts` provider id，同装会冲突；装本插件前请先卸载官方版。
+> ⚠️ **不要与本项目所基于的上游 `dsh-codearts`（npm 上的同名包，作者 elegant01；同样由第三方维护，并非华为官方）同时安装**：两者都注册 `codearts` provider id，同装会冲突；装本插件前请先卸载它。
 
 ## 功能
 
