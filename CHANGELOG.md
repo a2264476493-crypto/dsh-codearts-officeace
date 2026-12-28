@@ -3,6 +3,12 @@
 本文件记录本插件的重要改动。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.5.1] - 2026-12-28
+
+### 修复
+
+- **「果办」页签「读不到插件状态（HTTP 404）」死循环**：`officeaceEnabled` 默认由 `false` 改为 `true`，果办 provider 及其管理路由（`/api/officeace/login`、`/status`、`/accounts` 等）默认常驻；无账号时表现为「未登录」而非 404，可直接在卡片里登录，登录后自动可用。启动门控由 `=== true` 改为 `!== false`（未显式关闭即注册）。
+
 ## [1.5.0] - 2026-12-28
 
 ### 变更（本 fork：dsh-codearts-officeace）
