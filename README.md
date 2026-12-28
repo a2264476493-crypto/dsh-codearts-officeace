@@ -2,6 +2,10 @@
 
 [English](./README.en.md) | 中文
 
+![dsh-codearts-officeace 界面预览（真实截图）](docs/images/hero.png)
+
+**把华为云 码道(CodeArts) + 果办(OfficeAce) 一起接进 DSH——浏览器登录即用，多账号自动轮转，积分/用量/签到一目了然。**
+
 把华为云 **码道(CodeArts)** 与 **果办(OfficeAce)** 一并接入 DeepSeek Harness（DSH），在对话窗口里直接使用两边提供的模型（GLM、盘古、Qwen、DeepSeek 等）。
 
 > **非官方第三方衍生插件**：码道部分基于上游 [`elegant01/dsh-codearts`](https://github.com/elegant01/dsh-codearts)（MIT）再分发并保留其署名与许可；果办（OfficeAce）provider 为本项目新增。本项目与华为云 / OfficeAce / CodeArts / DeepSeek 均无隶属关系，也未获其授权或认可。
