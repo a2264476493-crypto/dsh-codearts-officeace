@@ -2,7 +2,7 @@
   "name": "dsh-codearts-officeace",
   "displayName": "DSH CodeArts OfficeAce（码道 + 果办）",
   "description": "非官方衍生聚合插件：把华为云 码道(CodeArts) 与 果办(OfficeAce) 一并接入 DeepSeek Harness，纯浏览器 OAuth 登录（PKCE + DPoP），免装果办桌面端。码道部分基于上游 elegant01/dsh-codearts(MIT) 再分发，果办为本项目新增。",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "packageManager": "pnpm@11.24.0",
   "author": "dsh-codearts-officeace contributors",
   "contributors": [
