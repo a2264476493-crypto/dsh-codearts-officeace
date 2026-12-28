@@ -261,7 +261,7 @@ function unwrapConfig(value: unknown): Config {
 
 export const Config: z<Config> = z.object({
   enabledModels: z.array(z.string()).description('Model ids offered in the model pickers (empty means every model)').volatile(),
-  officeaceEnabled: z.boolean().default(false).description('Enable the side-by-side OfficeAce (Huawei Cloud 果办) provider. Also auto-enabled when $DSH_HOME/.officeace-auth.json exists.').volatile(),
+  officeaceEnabled: z.boolean().default(true).description('OfficeAce (Huawei Cloud 果办) second provider; on by default so its settings card can log in. Set false to hide it. Also auto-enabled when $DSH_HOME/.officeace-auth.json exists.').volatile(),
   contextWindowOverrides: z.dict(z.natural()).description('Per-model contextWindow overrides (model id → tokens). Discovery reports the nominal server window, which the free tier may not actually serve (issue #9); an override wins over it, and the in-process learned upper bound still clamps it.').volatile(),
   maxTokensOverrides: z.dict(z.natural()).description('Per-model max output tokens (model id → tokens, issue #15). The override becomes that model\'s ceiling and may exceed the 65536 global cap; rejected values still self-heal by halving the ceiling.').volatile(),
   maxConcurrentPerAccount: z.natural().default(DEFAULT_MAX_CONCURRENT).description('Default per-account in-flight request cap (default 2). Upstream session slots depend on the plan: measured 3 on the free tier and 5 on enterprise (issue #16); leave one spare for the CodeArts web console. Applies immediately.').volatile(),
@@ -1304,7 +1304,7 @@ export async function apply(ctx: Context, rawConfig: Config): Promise<void> {
       }
       // ---- OfficeAce（果办）并列 provider：开关开启或存在账号文件才启用 ----
       try {
-        if (current().officeaceEnabled === true || hasOfficeAceAccount()) {
+        if (current().officeaceEnabled !== false || hasOfficeAceAccount()) {
           const oaHandle = await registerOfficeAce(ctx as unknown as OfficeAceRegisterContext, {
             settingsNs: officeAceSettingsNamespace(ctx),
             enabledModels: () => readOfficeAceEnabledModels(),
