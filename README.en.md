@@ -14,8 +14,9 @@ models both offer (GLM, Pangu, Qwen, DeepSeek, …) are usable straight from the
 > attribution and licence kept; the OfficeAce provider is added by this project. This project is
 > not affiliated with, authorized by, or endorsed by Huawei Cloud / OfficeAce / CodeArts / DeepSeek.
 >
-> ⚠️ **Do not install alongside the official `dsh-codearts`**: both register the `codearts`
-> provider id and will conflict. Uninstall the official one before installing this plugin.
+> ⚠️ **Do not install alongside the upstream `dsh-codearts`** (the npm package by elegant01 that
+> this project is based on — also third-party, not a Huawei product): both register the `codearts`
+> provider id and will conflict. Uninstall it before installing this plugin.
 
 ## Features
 
