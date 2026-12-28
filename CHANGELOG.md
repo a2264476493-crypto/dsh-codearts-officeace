@@ -15,11 +15,11 @@
 
 - **改名为独立聚合包 `dsh-codearts-officeace`**：`package.json` 包名、`cordis.patch.yml` 注册名、
   构建期 client 模块 id、CSS 包名、CLI 命令名（`dsh-codearts-officeace …`）一并改为新名，避免占用/冒充
-  官方 `dsh-codearts`。
+  上游 `dsh-codearts` 的包名（上游由个人开发者 elegant01 维护，并非华为官方）。
 - **声明非官方衍生**：README/INSTALL 明确本项目为第三方衍生，码道部分基于上游
   `elegant01/dsh-codearts`(MIT) 再分发并致谢，果办(OfficeAce) 为本项目新增；`LICENSE` 版权说明与
   `package.json` 的 contributors 补全上游署名。
-- **文档强调勿与官方同装**：本插件与官方 `dsh-codearts` 都注册 `codearts` provider id，同装会冲突。
+- **文档强调勿与上游同装**：本插件与上游 `dsh-codearts` 都注册 `codearts` provider id，同装会冲突。
 - 包信息（repository / homepage / bugs）指向本 fork 仓库。
 - 本版包含下方 [Unreleased] 中列出的果办（officeace）provider 全部改动。
 
@@ -45,6 +45,10 @@
 - 对话积分 Dock：复用 `CodeArtsCreditDock` 并支持 `isolatedDock` 隔离模式（不写共享 `dock-store`、不影响码道开关），
   同时挂载到输入框工具行（`conversation.input.left`）与底部 Dock（`conversation.composer.dock`）双槽位。
 - 补充 `test/officeace.test.ts` 覆盖积分解析、签到结果映射、缓存单飞、全部核心路由、登录会话与 shim 换号记账。
+
+### 文档
+
+- **澄清「官方 `dsh-codearts`」的歧义**：此前 README/INSTALL/CHANGELOG 写的「官方」实指本插件所基于的上游 `dsh-codearts`（npm 同名包，作者 elegant01，同样由第三方维护、并非华为官方）；相关措辞统一改为「上游 `dsh-codearts`（作者 elegant01）」。
 
 ## [1.4.26] - 2026-12-23
 
