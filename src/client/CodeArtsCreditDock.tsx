@@ -22,10 +22,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type MouseEvent } from 'react'
 import { Button, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import { type CodeArtsDockFlags, type CodeArtsWebStatus } from '../web-status.ts'
+import { DEFAULT_DOCK_FLAGS, type CodeArtsDockFlags, type CodeArtsWebStatus } from '../web-status.ts'
 import type { UsageTotals } from '../usage.ts'
 import { stripModelSuffixes } from '../catalog.ts'
-import { buildDockLine, DOCK_SEGMENT_SEPARATOR } from './dock-line.ts'
+import { buildDockLine, DOCK_SEGMENT_SEPARATOR, OFFICEACE_LOW_BALANCE_THRESHOLD, officeAceBalanceState, type OfficeAceBalanceState } from './dock-line.ts'
 import { dockSnapshot, publishDock, subscribeDock } from './dock-store.ts'
 import { setLiveActiveProvider } from './live-store.ts'
 import {
@@ -85,8 +85,11 @@ interface CreditRow {
   name: string
   remain: number | null
   expiring: number
+  expiringAt?: number
   /** 今天经本插件发出的用量（与设置卡片「用量」区块同一份账本）。 */
   usage?: UsageTotals
+  /** 果办官方流水里的「今日已消耗积分」（有流水时才有）。 */
+  todayCredits?: number
   /** 这份快照的抓取时刻（上游返回时间，不是本机渲染时间）。 */
   fetchedAt?: number
   error?: string
@@ -130,7 +133,32 @@ export interface CodeArtsCreditDockProps {
    * 返回 false = 两条路都没走通（宿主壳形状不认识），按钮旁边会留一句失败提示。
    */
   onOpenSettings?: () => boolean
+  /** 提供方 id 与展示名；默认 CodeArts，OfficeAce 传 'officeace' / 'OfficeAce'。 */
+  providerId?: string
+  providerLabel?: string
+  /** 状态与排队接口路径；queuePath 传 null 表示该提供方不走上游排队（OfficeAce 改走本地并发排队提示）。 */
+  statusPath?: string
+  queuePath?: string | null
+  /** 本地并发状态接口（OfficeAce 用）：返回 `{ waiting }`，有排队时在底栏显示等待提示。 */
+  concurrencyPath?: string | null
+  /** 当前 provider 是否被选中变化时回调（OfficeAce 用来驱动输入框提示）。 */
+  onProviderActiveChange?: (active: boolean) => void
+  /**
+   * true 时本实例独立管理 dock flags：不写全局 dock-store（避免把码道底栏开关冲乱）、
+   * 不调用 setLiveActiveProvider、不抑制同槽位其他插件条目；卡片改开关后发 `dockRefreshEvent`
+   * 事件触发本实例立即重拉状态。
+   */
+  isolatedDock?: boolean
+  dockRefreshEvent?: string
+  /** 弹层标题与临期文案的词条 key（默认沿用码道，OfficeAce 传自己的词条避免写成 CodeArts / 本周期结束）。 */
+  panelTitleKey?: string
+  expiringKey?: string
+  /** 积分数字保留两位小数（默认 false 保持上游整数取整；果办积分传 true）。 */
+  preciseCredits?: boolean
 }
+
+/** OfficeAce 卡片改完「显示」开关后广播的事件名（默认名，也可经 props 覆盖）。 */
+export const DEFAULT_ISOLATED_DOCK_EVENT = 'dsh-codearts:isolated-dock-refresh'
 
 function readSelection(useProjection: ((key: string) => unknown) | undefined): ModelSelection | undefined {
   if (useProjection === undefined) return undefined
@@ -153,6 +181,12 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat().format(Math.round(value))
 }
 
+function formatCreditAmount(value: number, precise: boolean): string {
+  if (!precise) return formatNumber(value)
+  const rounded = Number(value.toFixed(2))
+  return new Intl.NumberFormat(undefined, Number.isInteger(rounded) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(rounded)
+}
+
 /** 与设置卡片「用量」区块同一口径：12345 -> 12.3k。 */
 function formatTokens(value: number): string {
   if (!Number.isFinite(value)) return '0'
@@ -165,6 +199,17 @@ function formatClock(ts: number | undefined): string {
   if (ts === undefined || !Number.isFinite(ts)) return ''
   try {
     return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
+function formatExpireDateTime(ts: number | undefined): string {
+  if (ts === undefined || !Number.isFinite(ts)) return ''
+  try {
+    const d = new Date(ts)
+    const p = (n: number): string => String(n).padStart(2, '0')
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
   } catch {
     return ''
   }
@@ -194,8 +239,8 @@ function usageLine(usage: UsageTotals, t: (key: string, params?: Record<string, 
 }
 
 /** 账号名与设置卡片同一套取法：备注 > 用户名 > id。 */
-function accountName(account: { id: string; label?: string; userName?: string }): string {
-  return account.label?.trim() || account.userName?.trim() || account.id
+function accountName(account: { id: string; label?: string; userName?: string; name?: string }): string {
+  return account.label?.trim() || account.userName?.trim() || account.name?.trim() || account.id
 }
 
 /**
@@ -212,13 +257,17 @@ function rowsOf(data: CodeArtsWebStatus): CreditRow[] {
         ? { id: account.id, credits: data.credits, creditsError: data.creditsError }
         : undefined)
     const snapshot = entry?.credits
+    const expAt = (snapshot as { expiringAt?: unknown } | undefined)?.expiringAt
+    const ledger = (snapshot as { usageLedger?: { todayCredits?: unknown } } | undefined)?.usageLedger
     const usage = data.usage?.byAccountToday?.[account.id]
     return {
       id: account.id,
       name: accountName(account),
       remain: snapshot?.credits.total.remain ?? null,
       expiring: snapshot?.credits.total.expiring ?? 0,
+      ...(typeof expAt === 'number' ? { expiringAt: expAt } : {}),
       ...(usage === undefined ? {} : { usage }),
+      ...(typeof ledger?.todayCredits === 'number' ? { todayCredits: ledger.todayCredits } : {}),
       ...snapshot?.credits.fetchedAt === undefined ? {} : { fetchedAt: snapshot.credits.fetchedAt },
       ...entry?.creditsError === undefined ? {} : { error: entry.creditsError },
     }
@@ -236,14 +285,33 @@ function placeAbove(rect: DOMRect): boolean {
   return rect.top > PANEL_MIN_ABOVE
 }
 
-export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSettings }: CodeArtsCreditDockProps): ReactElement | null {
+export function CodeArtsCreditDock(props: CodeArtsCreditDockProps): ReactElement | null {
+  const {
+    useProjection,
+    t,
+    zone = 'dock',
+    onOpenSettings,
+    providerId = CODEARTS_PROVIDER,
+    providerLabel = 'CodeArts',
+    statusPath = STATUS_PATH,
+    queuePath = QUEUE_PATH,
+    concurrencyPath = null,
+    onProviderActiveChange,
+    isolatedDock = false,
+    dockRefreshEvent = DEFAULT_ISOLATED_DOCK_EVENT,
+    panelTitleKey = 'creditsDockPanelTitle',
+    expiringKey = 'creditsDockExpiring',
+    preciseCredits = false,
+  } = props
   const selection = readSelection(useProjection)
-  const active = isCodeArts(selection)
+  const currentProviderId = currentOf(selection)?.provider
+  const active = currentProviderId === providerId
   // 把「当前选中的是不是 CodeArts」告诉共享轮询：输入框提示、会话面板分节、
   // 用户消息上的排队标识都只在 CodeArts 生效，别的 provider 下不能抢镜。
   useEffect(() => {
-    setLiveActiveProvider(active)
-  }, [active])
+    if (!isolatedDock) setLiveActiveProvider(active)
+    onProviderActiveChange?.(active)
+  }, [active, isolatedDock, onProviderActiveChange])
   const [remain, setRemain] = useState<number | null>(null)
   const [rows, setRows] = useState<CreditRow[]>([])
   /**
@@ -253,10 +321,15 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
    * 名字用 `stripModelSuffixes` 剥掉尾巴，倍率直接用服务端算好的 `ratio`。
    */
   const [modelInfo, setModelInfo] = useState<Record<string, { name: string; ratio?: string }>>({})
-  const [flags, setFlags] = useState<CodeArtsDockFlags>(() => dockSnapshot().dock)
-  /** 开关的共享状态：设置页改了「显示」里的勾选，弹层这边立刻跟上。 */
-  useEffect(() => subscribeDock(() => setFlags(dockSnapshot().dock)), [])
+  const [flags, setFlags] = useState<CodeArtsDockFlags>(() => (isolatedDock ? DEFAULT_DOCK_FLAGS : dockSnapshot().dock))
+  /** 开关的共享状态：设置页改了「显示」里的勾选，弹层这边立刻跟上（仅码道共享）。 */
+  useEffect(() => {
+    if (isolatedDock) return
+    return subscribeDock(() => setFlags(dockSnapshot().dock))
+  }, [isolatedDock])
   const [queued, setQueued] = useState<QueueEntry | null>(null)
+  /** 本地并发排队等待数（果办；0 表示无排队）。 */
+  const [localWaiting, setLocalWaiting] = useState(0)
   /** 「设置」按钮两条路都没走通时的提示（宿主壳形状不认识）。 */
   const [settingsFailed, setSettingsFailed] = useState(false)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
@@ -284,17 +357,21 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
 
   const loadStatus = useCallback(async (force: boolean): Promise<void> => {
     try {
-      const res = await fetch(force ? `${STATUS_PATH}?force=1` : STATUS_PATH, {
+      const res = await fetch(force ? `${statusPath}?force=1` : statusPath, {
         headers: { Accept: 'application/json' },
         credentials: 'same-origin',
       })
       if (!res.ok) return
       const data = (await res.json().catch(() => undefined)) as CodeArtsWebStatus | undefined
       if (data === undefined || !mounted.current) return
-      // 开关也进共享状态：别的卡片实例（设置页 / 侧边栏）立即同步。
-      if (data.dock !== undefined) publishDock({ dock: data.dock })
+      // 开关进共享状态（码道）或只写本实例局部 state（OfficeAce 隔离模式）。
+      if (data.dock !== undefined) {
+        if (isolatedDock) setFlags({ ...DEFAULT_DOCK_FLAGS, ...data.dock })
+        else publishDock({ dock: data.dock })
+      }
       setRows(rowsOf(data))
-      setModelInfo(Object.fromEntries((data.models ?? []).map(model => [model.id, {
+      const models = Array.isArray(data.models) ? data.models : []
+      setModelInfo(Object.fromEntries(models.map(model => [model.id, {
         name: model.name,
         ...model.ratio === undefined ? {} : { ratio: model.ratio },
       }])))
@@ -309,11 +386,18 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
         setRemain(null)
         return
       }
-      setRemain(Math.round(pool.reduce((sum, item) => sum + item.credits.total.remain, 0)))
+      setRemain(pool.reduce((sum, item) => sum + item.credits.total.remain, 0))
     } catch {
       // 积分是锦上添花，拉不到就别显示 —— 别在对话底部弹错误打扰用户。
     }
-  }, [])
+  }, [statusPath, isolatedDock])
+
+  useEffect(() => {
+    if (!isolatedDock) return
+    const onRefresh = (): void => { void loadStatus(false) }
+    window.addEventListener(dockRefreshEvent, onRefresh)
+    return () => window.removeEventListener(dockRefreshEvent, onRefresh)
+  }, [isolatedDock, dockRefreshEvent, loadStatus])
 
   useEffect(() => {
     if (!active) {
@@ -332,14 +416,14 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
 
   // 排队只在等上游开流时有值；没有排队就保持安静，别在底部常驻一个「排队 0」。
   useEffect(() => {
-    if (!active) {
+    if (!active || queuePath === null) {
       setQueued(null)
       return
     }
     let timer: number | undefined
     const refresh = async (): Promise<void> => {
       try {
-        const res = await fetch(QUEUE_PATH, {
+        const res = await fetch(queuePath, {
           headers: { Accept: 'application/json' },
           credentials: 'same-origin',
         })
@@ -355,7 +439,37 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
     return () => {
       if (timer !== undefined) window.clearInterval(timer)
     }
-  }, [active])
+  }, [active, queuePath])
+
+  // 本地并发排队（果办）：只在有等待请求时显示，队列清空就自动收起。
+  useEffect(() => {
+    if (!active || concurrencyPath === null) {
+      setLocalWaiting(0)
+      return
+    }
+    let timer: number | undefined
+    const refresh = async (): Promise<void> => {
+      try {
+        const res = await fetch(concurrencyPath, {
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+        })
+        if (!res.ok) return
+        const data = (await res.json().catch(() => undefined)) as { waiting?: unknown } | undefined
+        const waiting = typeof data?.waiting === 'number' && Number.isFinite(data.waiting)
+          ? Math.max(0, Math.floor(data.waiting))
+          : 0
+        if (mounted.current) setLocalWaiting(waiting)
+      } catch {
+        // 排队提示是辅助信息，拉不到就不显示。
+      }
+    }
+    void refresh()
+    timer = window.setInterval(refresh, QUEUE_INTERVAL_MS)
+    return () => {
+      if (timer !== undefined) window.clearInterval(timer)
+    }
+  }, [active, concurrencyPath])
 
   const close = useCallback(() => setAnchor(null), [])
 
@@ -404,7 +518,7 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
   // 所以「隐藏兄弟节点」是我们在自己这一条里能做到的事：给它们打标记 + 一条我们注入的
   // CSS。切走（active=false）或卸载时逐个摘掉标记，绝不留下别人的行永久消失。
   useEffect(() => {
-    if (!active) return
+    if (!active || isolatedDock) return
     const self = rootRef.current
     // 宿主那行是 `<div data-composer-dock>`，里面先放一个 display:contents 的
     // `[data-slot="conversation.composer.dock"]` 锚点，所有插件的条目平铺在锚点下。
@@ -426,12 +540,18 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
       releaseDockEntries(marked)
       marked.clear()
     }
-  }, [active])
+  }, [active, isolatedDock])
 
   if (!active) return null
 
   const showCredits = flags.credits && remain !== null
   const showQueue = flags.queue && queued !== null
+  /**
+   * 果办余额状态（仅果办 preciseCredits 生效；码道不参与低余额/耗尽提示）：
+   * 统一走 `officeAceBalanceState`，保证 0 / 0.5 只算「已耗尽」、不再同时报「余额偏低」。
+   */
+  const balanceStateOf = (value: number | null): OfficeAceBalanceState =>
+    preciseCredits ? officeAceBalanceState(value) : 'unknown'
   // 工具行那个实例没有积分就什么都不画，别留一个零宽的 flex 子节点占位。
   // 「Model 及其右侧」关掉时，输入框下方那行只剩 Provider CodeArts 一段 —— 和
   // 「这一步没有可显示的东西」是两回事，所以这里不能连 provider 一起收掉，交给
@@ -455,14 +575,16 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
   const line = buildDockLine({
     // 积分只在工具行那一段；其余段留在输入框下方那行。
     ...zone === 'bar' && showCredits
-      ? { credits: t('creditsDock', { remain: formatNumber(remain ?? 0) }) }
+      ? { credits: t('creditsDock', { remain: formatCreditAmount(remain ?? 0, preciseCredits) }) }
       : {},
-    provider: 'CodeArts',
+    provider: providerLabel,
     ...modelLabel === '' ? {} : { model: modelLabel },
     ...ratio === undefined ? {} : { ratio },
     ...zone === 'dock' && showQueue && queued !== null
       ? { queue: t('queueDock', { position: queued.position }) }
-      : {},
+      : zone === 'dock' && localWaiting > 0
+        ? { queue: t('oaDockWaiting', { count: localWaiting }) }
+        : {},
   // 「Model 及其右侧」开关：只管 model/ratio/queue 三段，provider 永远在。
   }, t, flags.modelDetail !== false)
 
@@ -520,7 +642,7 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
             type="button"
             aria-haspopup="dialog"
             aria-expanded={anchor !== null}
-            aria-label={t('creditsDockPanelTitle')}
+            aria-label={t(panelTitleKey)}
             onClick={toggle}
             style={{
               all: 'unset',
@@ -544,7 +666,7 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
         <div
           ref={panelRef}
           role="dialog"
-          aria-label={t('creditsDockPanelTitle')}
+          aria-label={t(panelTitleKey)}
           style={{
             // fixed 而不是 absolute：宿主那一行外面任何一层 overflow:hidden 都会把
             // absolute 的浮层裁掉，fixed 只认视口，不受祖先裁剪。
@@ -587,7 +709,7 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
                 whiteSpace: 'nowrap',
               }}
             >
-              {t('creditsDockPanelTitle')}
+              {t(panelTitleKey)}
             </span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flex: '0 0 auto', whiteSpace: 'nowrap' }}>
               {/*
@@ -649,8 +771,8 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
                 >
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
                     {/* 余额 0 和「拿不到数」都是需要注意的状态（issue #20：合计很多不代表
-                        这个号能用），所以圆点也退到 warning，不再显示成一切正常。 */}
-                    <StateDot state={row.remain === null || row.remain < 1 ? 'warning' : 'done'} />
+                        这个号能用），所以圆点也退到 warning，不再显示成一切正常。果办低余额同样提示。 */}
+                    <StateDot state={row.remain === null || row.remain < 1 || balanceStateOf(row.remain) === 'low' ? 'warning' : 'done'} />
                     <span
                       style={{
                         overflow: 'hidden',
@@ -665,8 +787,11 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
                     {row.remain !== null && row.remain < 1 && (
                       <Tag tone="warning">{t('creditsDockExhausted')}</Tag>
                     )}
+                    {balanceStateOf(row.remain) === 'low' && (
+                      <Tag tone="warning">{t('oaLowBalanceTag')}</Tag>
+                    )}
                   </span>
-                  <span style={PANEL_NUM_CELL}>{row.remain === null ? '—' : formatNumber(row.remain)}</span>
+                  <span style={PANEL_NUM_CELL}>{row.remain === null ? '—' : formatCreditAmount(row.remain, preciseCredits)}</span>
                 </div>
                 {/* 左缩进对齐到账号名（圆点 6 + 间隙 5）。 */}
                 <span
@@ -680,6 +805,12 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
                   {row.usage === undefined
                     ? t('creditsDockNoTokens')
                     : `${t('usageToday')} ${usageLine(row.usage, t)}`}
+                  {row.todayCredits !== undefined && (
+                    <span>
+                      {row.usage === undefined ? '' : DOCK_SEGMENT_SEPARATOR}
+                      {t('oaTodayCreditsUsed', { credits: formatCreditAmount(row.todayCredits, true) })}
+                    </span>
+                  )}
                 </span>
               </div>
             ))}
@@ -695,12 +826,19 @@ export function CodeArtsCreditDock({ useProjection, t, zone = 'dock', onOpenSett
                   color: 'var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary))',
                 }}
               >
-                {t('creditsDockExpiring', {
+                {t(expiringKey, {
                   account: row.name,
-                  expiring: formatNumber(row.expiring),
+                  expiring: formatCreditAmount(row.expiring, preciseCredits),
+                  ...(expiringKey === 'creditsDockExpiring' ? {} : { time: formatExpireDateTime(row.expiringAt) }),
                 })}
               </p>
             ))}
+
+          {rows.some(row => balanceStateOf(row.remain) === 'low') && (
+            <p style={{ margin: 0, color: 'var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary))' }}>
+              {t('oaLowBalanceDockHint', { threshold: String(OFFICEACE_LOW_BALANCE_THRESHOLD) })}
+            </p>
+          )}
 
           {lastUpdated !== '' && (
             <span style={{ color: 'var(--dsw-alias-label-tertiary)' }}>

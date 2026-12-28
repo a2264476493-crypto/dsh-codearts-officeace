@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { officeAceUsageSnapshot } from '../src/officeace/usage.ts'
 
 const run = promisify(execFile)
 
@@ -183,7 +184,7 @@ describe('argument handling', () => {
   it('rejects an unknown action', async () => {
     const res = await cli(home, ['frobnicate'])
     expect(res.code).toBe(2)
-    expect(res.stderr).toContain('expected doctor, identity, logout, models, status, or usage')
+    expect(res.stderr).toContain('expected doctor, identity, logout, models, officeace, status, or usage')
   })
 
   it('rejects an unknown flag', async () => {
@@ -234,6 +235,78 @@ describe('usage', () => {
     expect(doc.allTime.requests).toBe(0)
     expect(doc.days).toBe(0)
     expect(doc.schemaVersion).toBe(6)
+  })
+
+  it('reads the OfficeAce ledger separately via `usage officeace`', async () => {
+    const d = new Date()
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const totals = { requests: 3, promptTokens: 100, completionTokens: 20, totalTokens: 120, cachedTokens: 0, reasoningTokens: 0 }
+    await writeFile(join(home, '.officeace-usage.json'), JSON.stringify({
+      version: 1,
+      days: { [key]: { models: { 'glm-5.4': totals }, accounts: { 'ace-1': totals } } },
+    }), 'utf8')
+    const res = await cli(home, ['usage', 'officeace', '--json'])
+    expect(res.code).toBe(0)
+    const doc = JSON.parse(res.stdout) as { scope: string; today: { requests: number }; allTime: { requests: number } }
+    expect(doc.scope).toBe('officeace')
+    expect(doc.today.requests).toBe(3)
+    expect(doc.allTime.requests).toBe(3)
+  })
+
+  it('officeAceUsageSnapshot merges an external ledger rewrite instead of staying on the first-load snapshot', async () => {
+    const d = new Date()
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const write = async (requests: number) => {
+      const totals = { requests, promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0, reasoningTokens: 0 }
+      await writeFile(join(home, '.officeace-usage.json'), JSON.stringify({
+        version: 1,
+        days: { [key]: { models: { 'glm-5.4': totals }, accounts: { 'ace-1': totals } } },
+      }), 'utf8')
+    }
+    await write(5)
+    expect((await officeAceUsageSnapshot(home)).today.requests).toBe(5)
+    // 模拟另一个进程/CLI 把账本写新：同一进程的读路径应合并出新值（不再停在首次 load）。
+    await write(11)
+    expect((await officeAceUsageSnapshot(home)).today.requests).toBe(11)
+  })
+})
+
+describe('officeace diagnostics', () => {
+  it('reports no OfficeAce account on a fresh home and accepts the doctor alias', async () => {
+    const res = await cli(home, ['officeace', 'doctor'])
+    expect(res.code).toBe(1)
+    expect(res.stdout).toContain('dsh-codearts-officeace officeace')
+    expect(res.stdout).toContain('accounts: 0')
+    expect(res.stdout).toContain('No OfficeAce account stored yet')
+  })
+
+  it('prints account expiry metadata and settings without leaking token material', async () => {
+    const refreshSentinel = 'FAKE-OFFICEACE-REFRESH-SENTINEL'
+    const accessSentinel = 'FAKE-OFFICEACE-ACCESS-SENTINEL'
+    const now = Date.now()
+    await writeFile(join(home, '.officeace-accounts.json'), JSON.stringify({
+      active: 'ace-1',
+      accounts: [{
+        uid: 'ace-1',
+        userName: 'tester',
+        label: '主号',
+        access: accessSentinel,
+        secret: 'secret-sentinel',
+        refresh: refreshSentinel,
+        expires: now + 60_000,
+        refreshExpiresAt: now + 86_400_000,
+        storedAt: now - 1_000,
+        enabled: true,
+      }],
+    }), 'utf8')
+    const res = await cli(home, ['officeace', '--json'])
+    expect(res.stdout).toContain('"loginExpired": false')
+    expect(res.stdout).toContain('"stsExpired": false')
+    expect(res.stdout).toContain('"loginExpiresAt"')
+    expect(res.stdout).not.toContain('"refreshExpiresAt"')
+    expect(res.stdout + res.stderr).not.toContain(refreshSentinel)
+    expect(res.stdout + res.stderr).not.toContain(accessSentinel)
+    expect(res.stdout + res.stderr).not.toContain('secret-sentinel')
   })
 })
 

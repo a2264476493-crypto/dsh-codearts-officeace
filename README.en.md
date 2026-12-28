@@ -1,9 +1,17 @@
-# DSH CodeArts Connect
+# DSH CodeArts OfficeAce (CodeArts + OfficeAce)
 
 English | [中文](./README.md)
 
-Brings Huawei Cloud CodeArts into DeepSeek Harness (DSH), so the models CodeArts offers
-(GLM-5.2, Pangu, Qwen, DeepSeek, …) are usable straight from the DSH chat window.
+Brings Huawei Cloud **CodeArts** and **OfficeAce** into DeepSeek Harness (DSH) together, so the
+models both offer (GLM, Pangu, Qwen, DeepSeek, …) are usable straight from the DSH chat window.
+
+> **Unofficial third-party derivative**: the CodeArts part is redistributed from the upstream
+> [`elegant01/dsh-codearts`](https://github.com/elegant01/dsh-codearts) (MIT), with its
+> attribution and licence kept; the OfficeAce provider is added by this project. This project is
+> not affiliated with, authorized by, or endorsed by Huawei Cloud / OfficeAce / CodeArts / DeepSeek.
+>
+> ⚠️ **Do not install alongside the official `dsh-codearts`**: both register the `codearts`
+> provider id and will conflict. Uninstall the official one before installing this plugin.
 
 ## Features
 
@@ -22,7 +30,7 @@ Brings Huawei Cloud CodeArts into DeepSeek Harness (DSH), so the models CodeArts
 - **Model discovery**: the plugin fetches the account’s real model list on startup and
   hourly (built-in, limited-time benefit and agent-center sources merged) and falls back to
   the built-in seed list when that fails.
-- **Local usage**: the card and `dsh-codearts usage` show today’s and lifetime request and
+- **Local usage**: the card and `dsh-codearts-officeace usage` show today’s and lifetime request and
   token counts (per model, per account), plus each account’s **session-slot occupancy** —
   which is exactly why a turn had to wait. CodeArts exposes no quota API, so these are the
   requests this machine sent through the plugin; the card links to the official usage page.
@@ -45,7 +53,7 @@ Brings Huawei Cloud CodeArts into DeepSeek Harness (DSH), so the models CodeArts
 
 See [INSTALL.en.md](./INSTALL.en.md) for the full walkthrough. In short: put
 `package.json` + `lib/` + `cordis.patch.yml` into
-`profiles/<profile>/node_modules/dsh-codearts/` and register the package in the profile’s
+`profiles/<profile>/node_modules/dsh-codearts-officeace/` and register the package in the profile’s
 `package.json`, `node_modules/.package-map.json` and `node_modules/.modules.yaml`.
 
 ```sh
@@ -65,15 +73,26 @@ browser by `dsh-client-hmr`.
    callback and the credential is written to `$DSH_HOME/.codearts-auth.json`.
 3. Start a new conversation, pick the `codearts` provider, then pick a model.
 
+## OfficeAce (optional second provider)
+
+In addition to CodeArts, this plugin can connect to Huawei Cloud's OfficeAce (`officeace`) as an
+independent second provider. It is **disabled by default** and does not change any CodeArts behaviour.
+
+- **Opt-in**: set `officeaceEnabled: true` in the plugin configuration (or add an OfficeAce account file).
+- **Sign-in**: account page has its own cookie/paste-token import and device-code sign-in flow, isolated from CodeArts tokens and accounts.
+- **Models & credits**: model list is fetched per provider; models that fail live probing with 401/404 are excluded until they recover, and manual overrides are remembered. Remaining credits use the OfficeAce remaining-credit semantics (not CodeArts's consumed-usage field).
+- **UI**: OfficeAce shares the card layout, usage heatmap and input-bar credit dock with CodeArts, rendered in its own slots and sections so the two providers never overwrite each other.
+- **Auto-claim**: optional daily credit claim is **off by default**, matching CodeArts's auto sign-in default.
+
 ## CLI
 
 ```sh
-dsh plugin --profile <profile> exec dsh-codearts status [--json]   # sign-in state + seed model list
-dsh plugin --profile <profile> exec dsh-codearts models [--json]   # discover the account's real models
-dsh plugin --profile <profile> exec dsh-codearts usage [--json]    # local usage ledger (not account quota)
-dsh plugin --profile <profile> exec dsh-codearts identity [--fix]  # stable account ids; merge duplicates
-dsh plugin --profile <profile> exec dsh-codearts doctor            # secret-free diagnostics
-dsh plugin --profile <profile> exec dsh-codearts logout            # drop the credential this plugin stored
+dsh plugin --profile <profile> exec dsh-codearts-officeace status [--json]   # sign-in state + seed model list
+dsh plugin --profile <profile> exec dsh-codearts-officeace models [--json]   # discover the account's real models
+dsh plugin --profile <profile> exec dsh-codearts-officeace usage [--json]    # local usage ledger (not account quota)
+dsh plugin --profile <profile> exec dsh-codearts-officeace identity [--fix]  # stable account ids; merge duplicates
+dsh plugin --profile <profile> exec dsh-codearts-officeace doctor            # secret-free diagnostics
+dsh plugin --profile <profile> exec dsh-codearts-officeace logout            # drop the credential this plugin stored
 ```
 
 `models` is the first thing to run when a model is missing from the picker: it prints what
@@ -100,7 +119,7 @@ The structure follows `dsh-codebuddy-cli`: a local loopback shim plus a pi-ai ad
 DSH chat window
    │  OpenAI /chat/completions, Bearer=<per-process random secret>
    ▼
-dsh-codearts shim  (127.0.0.1:random port)
+dsh-codearts-officeace shim  (127.0.0.1:random port)
    │  injects x-auth-token: <Huawei Cloud STS security_token>
    │  + Huawei Cloud AK/SK SDK-HMAC-SHA256 signature
    ▼
@@ -128,7 +147,7 @@ other local processes cannot impersonate it.
   re-login of the same account updates the existing entry instead of creating a new one.
   When that probe fails (network, API change) the old behaviour returns — accounts keyed by
   their DPoP public key, where a re-login looks like a new account and the old entry goes
-  stale on its own. Legacy duplicates can be merged with `dsh-codearts identity --fix`
+  stale on its own. Legacy duplicates can be merged with `dsh-codearts-officeace identity --fix`
   (running it without `--fix` is read-only).
 - Advertised parameters are not always usable: the benefit gateway advertises `max_tokens`
   393216, while the chat endpoint rejects anything above 65536 with
@@ -159,7 +178,7 @@ other local processes cannot impersonate it.
 
 ## Changelog
 
-See [CHANGELOG.md](https://github.com/elegant01/dsh-codearts/blob/main/CHANGELOG.md) for the changes in each release.
+See [CHANGELOG.md](https://github.com/a2264476493-crypto/dsh-codearts-officeace/blob/main/CHANGELOG.md) for the changes in each release.
 
 ## Disclaimer
 
@@ -177,6 +196,9 @@ See [CHANGELOG.md](https://github.com/elegant01/dsh-codearts/blob/main/CHANGELOG
 
 ## Acknowledgements
 
+- [dsh-codearts](https://github.com/elegant01/dsh-codearts) (MIT, by elegant01) — the **upstream
+  source of the CodeArts provider and the whole plugin skeleton**; this fork adds the
+  OfficeAce provider on top. Please report CodeArts issues to the upstream repository.
 - [dsh-codebuddy-cli](https://github.com/fu827707013/dsh-codebuddy-cli) (MIT) — this
   plugin’s DSH plugin structure, loopback shim and provider registration follow it.
 

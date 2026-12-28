@@ -1,4 +1,4 @@
-# dsh-codearts 项目约定
+# dsh-codearts-officeace 项目约定（上游 dsh-codearts 的聚合 fork）
 
 ## 推送与发布：默认不动
 
@@ -6,16 +6,17 @@
   `git push origin main` → 打 `vX.Y.Z` tag → 推 tag → 建 GitHub Release → 由 CI
   （`.github/workflows/release.yml`，npm Trusted Publisher / OIDC）发布到 npm。
 - 平时改完代码的正常收尾只到这几步：`pnpm -s build` → `pnpm -s typecheck` →
-  `pnpm -s test` → `pnpm -s deploy`（同步 `lib` 到本机
-  `~/.dsh/profiles/desktop/node_modules/dsh-codearts`）。
+  `pnpm -s test` → 部署到**测试 profile**（本 fork 用 `officetest`，显式传 profileDir，例如
+  `node scripts/deploy.mjs ~/.dsh/profiles/officetest`）。**严禁部署/改 manifest 到
+  `~/.dsh/profiles/desktop`**（那是线上环境）。
   **不要自行 `git push`、不要打 tag、不要建 Release、不要 `npm publish`。**
 - 本地 `git commit` 可以做（把改动记成一版），但停在本机，等用户发话再推。
 - 用户说「发吧」而不带「推 github」时，先问清楚是「只部署到本机」还是「全流程发布」。
 
 ## npm 发布的坑
 
-- 本机 `~/.npmrc` 的 npmjs 令牌属于 `yxzpro`，而包 owner 是 `elegant01`，直接
-  `npm publish` 会 404（npm 对无权限的包统一回 404，不代表包不存在）。
+- 本 fork 的包名是 `dsh-codearts-officeace`，需用**自己的 npm 账号**发布，不要发上游 `elegant01/dsh-codearts`
+  的包名（本机 `~/.npmrc` 的令牌属于 `yxzpro`，无该权限时 `npm publish` 统一回 404）。
 - 发布只能走 Release 触发的 CI：本地能做的只有推 tag 和建 Release 的前置动作。
 - npm 收包后有 1 分钟左右的读端延迟，`registry.npmjs.org/.../latest` 才会翻新；
   CI 日志里出现的 “Your package is being processed” 是正常现象，不是失败。

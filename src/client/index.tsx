@@ -10,10 +10,15 @@ import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import { CodeArtsPluginCard } from './CodeArtsPluginCard.tsx'
 import type { CodeArtsPluginCardInjected } from './CodeArtsPluginCard.tsx'
+import { CodeArtsSettingsShell, requestSettingsShellTab } from './CodeArtsSettingsShell.tsx'
+import { OfficeAceCreditDock } from './OfficeAceCreditDock.tsx'
 import { CodeArtsCreditDock } from './CodeArtsCreditDock.tsx'
 import { CodeArtsSessionSection } from './CodeArtsSessionSection.tsx'
+import { OfficeAceSessionSection } from './OfficeAceSessionSection.tsx'
 import { CodeArtsComposerHint, pickComposerHint } from './CodeArtsComposerHint.tsx'
 import { CodeArtsQueueAction } from './CodeArtsQueueAction.tsx'
+import { OfficeAceContextPane, OfficeAceContextToggle } from './OfficeAceContextMenu.tsx'
+import { OFFICEACE_CONTEXT_PANE_KEY } from '../officeace/context-options.ts'
 import { startLive } from './live-store.ts'
 import { CodeArtsPanelIcon, CodeArtsPanelPage } from './CodeArtsPanel.tsx'
 import { setSettingsEntryWanted, setSidebarPanelWanted, sidebarPanelWanted, settingsEntryWanted, subscribeSettingsEntryWanted, subscribeSidebarPanelWanted } from './panel-switch.ts'
@@ -62,6 +67,17 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       kind: 'list';
       scope: 'root';
     };
+    /** 宿主 model-selection 在根菜单「推理等级」下方追加插件行，及对应二级子页。 */
+    'conversation.input.model.options': {
+      kind: 'list';
+      scope: 'session';
+      owner: { locked: boolean; openPane: (pane: { key: string; title: string }) => void };
+    };
+    'conversation.input.model.pane': {
+      kind: 'keyed';
+      scope: 'session';
+      owner: { locked: boolean; dismiss: () => void };
+    };
   }
 }
 
@@ -72,7 +88,7 @@ export const inject = ['slots', 'locale']
  * 侧边栏按钮的 id，同时也是中间列面板的 key —— 宿主靠这两个同名值把
  * 「点了哪一行」和「中间列画哪一页」配对。
  */
-const PANEL_ID = 'dsh-codearts'
+const PANEL_ID = 'dsh-codearts-officeace'
 
 export function apply(ctx: ClientContext): void {
   /**
@@ -110,9 +126,9 @@ export function apply(ctx: ClientContext): void {
 
     ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
       name: 'plugins.bundle.config',
-      key: 'dsh-codearts',
+      key: 'dsh-codearts-officeace',
       locale: namespace,
-    }, () => <CodeArtsPluginCard t={t} />))
+    }, () => <CodeArtsSettingsShell t={t} />))
 
     // 积分条挂在输入框工具行、权限控制右边（conversation.input.left，宿主契约原文
     // 「Compact controls at the left of the composer tool row」）。
@@ -136,6 +152,28 @@ export function apply(ctx: ClientContext): void {
       locale: namespace,
       inject: () => ({ t, zone: 'dock' as const, onOpenSettings: openSettings }),
     }, CodeArtsCreditDock))
+
+    const openOfficeAceSettings = (): boolean => {
+      requestSettingsShellTab('officeace')
+      return openSettings()
+    }
+
+    // OfficeAce 积分条：只在当前 provider 是 officeace 时出现（组件内判断），与码道同样拆 bar / dock 两个槽位。
+    ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+      name: 'conversation.input.left',
+      id: 'officeace-credits-bar',
+      order: 21,
+      locale: namespace,
+      inject: () => ({ t, zone: 'bar' as const, onOpenSettings: openOfficeAceSettings }),
+    }, OfficeAceCreditDock))
+
+    ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+      name: 'conversation.composer.dock',
+      id: 'officeace-credits-dock',
+      order: 21,
+      locale: namespace,
+      inject: () => ({ t, zone: 'dock' as const, onOpenSettings: openOfficeAceSettings }),
+    }, OfficeAceCreditDock))
 
     // 侧边栏入口：一排图标里的一个按钮（sidebar.panellist），配一页中间列面板
     // （main，key 与上面的 id 同名）。
@@ -265,7 +303,7 @@ export function apply(ctx: ClientContext): void {
               label: () => t('tabLabel'),
               locale: namespace,
               inject: () => ({ t }),
-            }, CodeArtsPluginCard)
+            }, () => <CodeArtsSettingsShell t={t} />)
           } catch (error: unknown) {
             console.error('[dsh-codearts] settings entry unavailable:', error)
             return () => {}
@@ -334,7 +372,7 @@ export function apply(ctx: ClientContext): void {
             order: 210,
             label: () => t('panelSectionLabel'),
             locale: namespace,
-            inject: () => ({ t }),
+            inject: () => ({ t, providerId: 'codearts' }),
           }, CodeArtsSessionSection)
         } catch (error: unknown) {
           console.error('[dsh-codearts] session panel section unavailable:', error)
@@ -343,6 +381,27 @@ export function apply(ctx: ClientContext): void {
       }))
     } catch (error: unknown) {
       console.error('[dsh-codearts] session panel slot unavailable:', error)
+    }
+
+    // 会话状态面板的 OfficeAce 果办分节：仅当前 provider 为 officeace 时显示（组件内判断）。
+    try {
+      liveSlots.push(ctx.slots.inject('conversation.session.panel.section', () => {
+        try {
+          return ctx.slots.register({
+            name: 'conversation.session.panel.section',
+            id: 'officeace-session-section',
+            order: 211,
+            label: () => t('oaPanelSectionLabel'),
+            locale: namespace,
+            inject: () => ({ t }),
+          }, OfficeAceSessionSection)
+        } catch (error: unknown) {
+          console.error('[dsh-codearts] officeace session panel section unavailable:', error)
+          return () => {}
+        }
+      }))
+    } catch (error: unknown) {
+      console.error('[dsh-codearts] officeace session panel slot unavailable:', error)
     }
 
     // 输入框空白时的行内提示：未登录 / 登录过期 / 上游排队。
@@ -382,6 +441,23 @@ export function apply(ctx: ClientContext): void {
       }))
     } catch (error: unknown) {
       console.error('[dsh-codearts] user message actions slot unavailable:', error)
+    }
+
+    // 果办模型菜单「上下文」子菜单（官方 options + pane 插槽，仅当前模型为 officeace 时渲染）。
+    try {
+      liveSlots.push(ctx.slots.inject('conversation.input.model.options', () =>
+        ctx.slots.register({
+          name: 'conversation.input.model.options',
+          id: 'officeace-context',
+          order: 20,
+        }, OfficeAceContextToggle)))
+      liveSlots.push(ctx.slots.inject('conversation.input.model.pane', () =>
+        ctx.slots.register({
+          name: 'conversation.input.model.pane',
+          key: OFFICEACE_CONTEXT_PANE_KEY,
+        }, OfficeAceContextPane)))
+    } catch (error: unknown) {
+      console.error('[dsh-codearts] officeace model context menu slot unavailable:', error)
     }
 
     // 共享轮询：状态 60s、排队 5s。三个新槽位与积分条读同一份数据。
