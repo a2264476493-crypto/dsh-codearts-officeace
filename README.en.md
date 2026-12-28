@@ -2,6 +2,10 @@
 
 English | [中文](./README.md)
 
+![dsh-codearts-officeace UI preview (real screenshot)](docs/images/hero.png)
+
+**CodeArts + OfficeAce in one DSH plugin — browser login, auto multi-account rotation, credits/usage/check-in at a glance.**
+
 Brings Huawei Cloud **CodeArts** and **OfficeAce** into DeepSeek Harness (DSH) together, so the
 models both offer (GLM, Pangu, Qwen, DeepSeek, …) are usable straight from the DSH chat window.
 
