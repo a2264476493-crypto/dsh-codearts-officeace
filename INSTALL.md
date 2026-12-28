@@ -5,7 +5,7 @@
 把华为云 码道(CodeArts) 与 果办(OfficeAce) 一并接入 DeepSeek Harness 桌面版（DSH）的插件。
 
 > **非官方第三方衍生插件**：码道部分基于上游 `elegant01/dsh-codearts`(MIT) 再分发，果办(OfficeAce)为本项目新增。
-> ⚠️ 不要与官方 `dsh-codearts` 同装（同 `codearts` provider id 会冲突）。
+> ⚠️ 不要与本项目所基于的上游 `dsh-codearts`（npm 同名包，作者 elegant01，同为第三方插件）同装（同 `codearts` provider id 会冲突）。
 > 下文示例里的 `desktop` 只是路径示意；本地验证请用独立的测试 profile（本项目开发用 `officetest`），**不要改动你正在使用的 desktop profile**。
 
 ## 一、安装到 desktop profile
