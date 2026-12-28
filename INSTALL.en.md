@@ -6,7 +6,7 @@ The plugin that brings Huawei Cloud CodeArts and OfficeAce into DeepSeek Harness
 
 > **Unofficial third-party derivative**: the CodeArts part is redistributed from the upstream
 > `elegant01/dsh-codearts` (MIT); the OfficeAce provider is added by this project.
-> ⚠️ Do not install alongside the official `dsh-codearts` (same `codearts` provider id ⇒ conflict).
+> ⚠️ Do not install alongside the upstream `dsh-codearts` by elegant01 (also a third-party package; same `codearts` provider id ⇒ conflict).
 > The `desktop` profile below is only a path illustration; use a separate test profile for local
 > verification (this project uses `officetest`) and **do not touch the desktop profile you use**.
 
