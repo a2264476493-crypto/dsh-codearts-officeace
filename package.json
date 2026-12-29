@@ -68,10 +68,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/a2264476493-crypto/dsh-codearts-officeace.git"
+    "url": "git+https://github.com/yuxian-yuxian/dsh-codearts-officeace.git"
   },
-  "homepage": "https://github.com/a2264476493-crypto/dsh-codearts-officeace#readme",
-  "bugs": "https://github.com/a2264476493-crypto/dsh-codearts-officeace/issues",
+  "homepage": "https://github.com/yuxian-yuxian/dsh-codearts-officeace#readme",
+  "bugs": "https://github.com/yuxian-yuxian/dsh-codearts-officeace/issues",
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
