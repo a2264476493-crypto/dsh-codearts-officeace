@@ -49,6 +49,7 @@
 ### 文档
 
 - **澄清「官方 `dsh-codearts`」的歧义**：此前 README/INSTALL/CHANGELOG 写的「官方」实指本插件所基于的上游 `dsh-codearts`（npm 同名包，作者 elegant01，同样由第三方维护、并非华为官方）；相关措辞统一改为「上游 `dsh-codearts`（作者 elegant01）」。
+- **仓库随 GitHub 用户名迁移到 `yuxian-yuxian/dsh-codearts-officeace`**：GitHub 账号 `a2264476493-crypto` 改名为 `yuxian-yuxian`，`package.json` 的 repository/homepage/bugs、README 的 CHANGELOG 链接与设置卡片里的 GitHub 链接同步换成新地址（GitHub 旧地址会自动重定向；npm 包名不变，npm 页面上的仓库链接要等下一次发版刷新）。
 
 ## [1.4.26] - 2026-12-23
 
