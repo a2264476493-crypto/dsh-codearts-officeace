@@ -55,7 +55,7 @@ export interface ClaimResponse {
 
 export type ModelTestResult = { ok: boolean; message: string; ms?: number }
 
-export const GITHUB_REPO_URL = 'https://github.com/a2264476493-crypto/dsh-codearts-officeace'
+export const GITHUB_REPO_URL = 'https://github.com/yuxian-yuxian/dsh-codearts-officeace'
 export const OFFICIAL_USAGE_URL = 'https://codearts.huaweicloud.com/portal/settings/personal-usage'
 export const CLAIM_ALL = '*'
 
