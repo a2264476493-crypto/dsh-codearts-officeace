@@ -183,7 +183,7 @@ other local processes cannot impersonate it.
 
 ## Changelog
 
-See [CHANGELOG.md](https://github.com/a2264476493-crypto/dsh-codearts-officeace/blob/main/CHANGELOG.md) for the changes in each release.
+See [CHANGELOG.md](https://github.com/yuxian-yuxian/dsh-codearts-officeace/blob/main/CHANGELOG.md) for the changes in each release.
 
 ## Disclaimer
 
