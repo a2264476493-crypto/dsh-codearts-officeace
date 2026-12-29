@@ -17,7 +17,7 @@ on:
 
 env:
   # 必须与 GitHub 用户名一致；仅用于 GitHub Packages 那一路上传时的临时改名。
-  NPM_SCOPE: '@a2264476493-crypto'
+  NPM_SCOPE: '@yuxian-yuxian'
 
 jobs:
   verify:
