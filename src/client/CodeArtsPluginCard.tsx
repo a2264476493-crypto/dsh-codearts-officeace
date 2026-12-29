@@ -71,7 +71,7 @@ const ADD_POINTS_URL =
   'https://console.huaweicloud.com/devcloud/?region=cn-north-4&locale=zh-cn#/subscribe/packageBuy?packageType=codearts_doer_credits_pkg_individual_buy'
 
 /** 插件仓库：卡片上唯一值得跳出去的外链，顺带求一个 Star。 */
-const GITHUB_REPO_URL = 'https://github.com/a2264476493-crypto/dsh-codearts-officeace'
+const GITHUB_REPO_URL = 'https://github.com/yuxian-yuxian/dsh-codearts-officeace'
 
 /** 「显示」页的开关键（与 CodeArtsDockFlags 一一对应）。 */
 type DockKey = 'credits' | 'queue' | 'sidebar' | 'settingsEntry' | 'modelDetail' | 'autoClaim' | 'keepAliveDaemon' | 'queueWait'
