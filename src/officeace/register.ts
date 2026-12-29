@@ -71,6 +71,12 @@ export interface RegisterOfficeAceOptions {
   modelRetryDelaysMs?: readonly number[]
   /** 后台定时刷新模型清单与倍率的间隔（默认 60 分钟，测试可注入短间隔）。 */
   modelRefreshIntervalMs?: number
+  /**
+   * 注册时是否立刻把 provider 暴露给对话/模型选择器。
+   * false 时只建管理态（catalog/shim/credits/timers）与句柄，之后可调用 `handle.exposeProvider()` 补注册。
+   * 默认 true（兼容旧行为）。
+   */
+  exposeProvider?: boolean
 }
 
 /** 默认每小时后台拉一次 `/models` 与 `/v1/model-token-rates`（对齐码道「启动 + 每小时」节奏）。 */
@@ -89,6 +95,12 @@ export interface OfficeAceHandle {
   extraCatalog: () => ReturnType<typeof buildOfficeAceCatalog>
   rates: () => Readonly<Record<string, number>>
   creditsCache: OfficeAceCreditCache
+  /** 运行时把 provider 接进对话/模型选择器（幂等）。用于「无账号时不暴露、登录成功后补注册」。 */
+  exposeProvider: () => void
+  /** 运行时把 provider 从对话/模型选择器移除（幂等）。 */
+  hideProvider: () => void
+  /** 当前是否已把 provider 暴露给对话/模型选择器。 */
+  isProviderExposed: () => boolean
   release: () => void
 }
 
@@ -317,22 +329,76 @@ export async function registerOfficeAce(
   })
   await shim.ready
 
-  const oa = createOfficeAceAdapter({
+  // provider 暴露控制器：把「管理态」与「是否把 provider 接进对话/模型选择器」解耦。
+  // 这样无账号时也能把管理路由常驻（可登录），但模型选择器里不出现果办占位；登录成功后再运行时补注册。
+  const buildAdapter = () => createOfficeAceAdapter({
     shim,
     catalog,
     enabledModels: () => resolveOfficeAceEffectiveEnabled(options.enabledModels?.(), readOfficeAceModelsConfig().extraEnabled),
     ...(options.resolveAttachments === undefined ? {} : { resolveAttachments: options.resolveAttachments }),
   })
-  const releaseAdapter = ctx.llm.registerAdapter([OFFICEACE_PROVIDER], oa.adapter)
-  const releaseDirectory = ctx.llm.registerConfigurableProviders([
-    {
-      provider: OFFICEACE_PROVIDER,
-      displayName: OFFICEACE_DISPLAY_NAME,
-      settingsNs: options.settingsNs,
-      settingsPath: [],
-      declared: false,
-    },
-  ])
+  let providerRelease: (() => void) | undefined
+  const exposeProvider = (): void => {
+    if (released || providerRelease !== undefined) return
+    let relAdapter: (() => void) | undefined
+    let relDirectory: (() => void) | undefined
+    try {
+      const oa = buildAdapter()
+      relAdapter = ctx.llm.registerAdapter([OFFICEACE_PROVIDER], oa.adapter)
+      relDirectory = ctx.llm.registerConfigurableProviders([
+        {
+          provider: OFFICEACE_PROVIDER,
+          displayName: OFFICEACE_DISPLAY_NAME,
+          settingsNs: options.settingsNs,
+          settingsPath: [],
+          declared: false,
+        },
+      ])
+    } catch (error: unknown) {
+      // 任一步注册失败都要回收已成功的那一半：否则 adapter 泄漏，且下次 exposeProvider()
+      // 会再注册一遍（providerRelease 尚未赋值，早返回判断失效），造成重复注册。
+      try {
+        relAdapter?.()
+      } catch {
+        /* ignore */
+      }
+      try {
+        relDirectory?.()
+      } catch {
+        /* ignore */
+      }
+      ctx.logger.warn('dsh-codearts: officeace exposeProvider 注册失败，保持未暴露', error)
+      return
+    }
+    providerRelease = () => {
+      try {
+        relAdapter?.()
+      } catch {
+        /* ignore */
+      }
+      try {
+        relDirectory?.()
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      ctx.emit?.('llm/models-updated', OFFICEACE_PROVIDER)
+    } catch {
+      /* 老宿主无此事件时忽略 */
+    }
+  }
+  const hideProvider = (): void => {
+    if (providerRelease === undefined) return
+    const rel = providerRelease
+    providerRelease = undefined
+    try {
+      rel()
+    } catch {
+      /* ignore */
+    }
+  }
+  const isProviderExposed = (): boolean => providerRelease !== undefined
 
   let autoclaimTimer: ReturnType<typeof setInterval> | undefined
   let rateRefreshTimer: ReturnType<typeof setInterval> | undefined
@@ -354,12 +420,7 @@ export async function registerOfficeAce(
       /* ignore */
     }
     try {
-      releaseAdapter()
-    } catch {
-      /* ignore */
-    }
-    try {
-      releaseDirectory()
+      hideProvider()
     } catch {
       /* ignore */
     }
@@ -507,12 +568,17 @@ export async function registerOfficeAce(
     /* ignore */
   }
 
+  if (options.exposeProvider !== false) exposeProvider()
+
   return {
     catalog,
     shim,
     concurrencyLimiter,
     refreshModels,
     refreshLocal: applyCatalog,
+    exposeProvider,
+    hideProvider,
+    isProviderExposed,
     mainCatalog: () =>
       buildOfficeAceCatalog(lastMainList, lastRates, readOfficeAceSettings(), readOfficeAceUnavailable(), {
         rules: lastRules,

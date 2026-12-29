@@ -247,6 +247,12 @@ export interface CodeArtsSettingsKey {
   displayAutoClaimHint: string
   displayAutoClaimToggle: string
   displayAutoClaimLast: string
+  oaSignupNoticeTitle: string
+  oaSignupNotice: string
+  caSignupNoticeTitle: string
+  caSignupNotice: string
+  quickAutoClaimToggle: string
+  quickAutoClaimHint: string
   displayQueueWaitTitle: string
   displayQueueWaitHint: string
   displayQueueWaitToggle: string
@@ -286,6 +292,12 @@ export interface CodeArtsSettingsKey {
   panelDesc: string
   /** 卡片右上角跳 GitHub 仓库、顺带求 Star 的胶囊链接文案（GitHub 图标已单独画）。 */
   repoStar: string
+  /** 果办卡标题（与码道卡区分，原先只在字典里出现、接口漏声明）。 */
+  oaCardTitle: string
+  /**
+   * 索引签名：宿主的 `ctx.locale.register`/`LocaleDictOf` 要求字典带索引签名，
+   * 删掉会导致客户端类型检查报错。键完整性由 `test/locales.test.ts` 的 zh/en 一致性用例兜底。
+   */
   [key: string]: string
 }
 
@@ -494,7 +506,7 @@ export const zh: CodeArtsSettingsKey = {
   placeholderQueued: '输入消息（CodeArts 排队第 {position} 位）',
   userActionQueue: 'CodeArts 排队第 {position} 位',
   userActionQueueTitle: '点击查看 CodeArts 各账号剩余积分',
-  tabDisplay: '显示',
+  tabDisplay: '设置',
   displayTitle: '输入框两侧显示',
   displayHint: '这几项只管输入框上下那两行显示什么，不影响任何请求。`Provider CodeArts` 是插件的身份标识，一直显示，不受开关控制；「显示模型与倍率」只收掉它右边那段（模型名、倍率、排队）。底部那条每 60 秒读一次设置，所以关掉最多要等一分钟才见效。',
   displayCreditsToggle: '在输入框工具行显示剩余积分（点开可看各账号明细）',
@@ -572,6 +584,12 @@ export const zh: CodeArtsSettingsKey = {
   oaAutoClaimTitle: '每日自动签到',
   oaAutoClaimHint: '打开后，DSH 启动时会立即给所有启用账号尝试领取今日签到积分，之后每分钟检查一次，发现当天还没领过的启用账号就补领（上游按天去重，重复请求不会多扣或多发）。领取结果按账号记录在卡片「今日已领」状态里。注意：只有 DSH 运行时才会自动领。',
   oaAutoClaimToggle: '自动领取每日签到积分（默认关闭）',
+  oaSignupNoticeTitle: '首次使用果办？请先开通',
+  oaSignupNotice: '首次使用果办，请先在「华为云果办」网页版或小程序完成注册/开通，并领取学生认证额度；否则登录后可能不显示可用模型。',
+  caSignupNoticeTitle: '首次使用码道？请先开通',
+  caSignupNotice: '首次使用码道，请先在「华为云码道」网页版或小程序完成开通，并领取学生认证额度；否则登录后可能不显示可用模型。',
+  quickAutoClaimToggle: '开启每日自动签到',
+  quickAutoClaimHint: '开启后，DSH 运行时会自动领取每日签到积分（也可在「设置」页管理）。',
   oaModelDetailToggle: '显示模型与倍率（Provider OfficeAce 不受影响，始终显示）',
   oaKeepOneModel: '至少保留勾选 1 个模型；想全部启用请点「全选」后保存。',
   oaExtraTitle: '网关额外型号',
@@ -819,7 +837,7 @@ export const en: CodeArtsSettingsKey = {
   placeholderQueued: 'Message (CodeArts queued at position {position})',
   userActionQueue: 'CodeArts queued at {position}',
   userActionQueueTitle: 'View remaining credits for each CodeArts account',
-  tabDisplay: 'Display',
+  tabDisplay: 'Settings',
   displayTitle: 'Around the chat input box',
   displayHint: 'These only change what the two lines around the input box show; nothing here touches a request. "Provider CodeArts" identifies the plugin and always shows. "Model and rate" hides only the part to its right (model name, rate, queue). The bar re-reads settings every 60 seconds, so a change can take up to a minute.',
   displayCreditsToggle: 'Show remaining credits in the composer tool row (click for per-account details)',
@@ -897,6 +915,12 @@ export const en: CodeArtsSettingsKey = {
   oaAutoClaimTitle: 'Daily auto check-in',
   oaAutoClaimHint: 'When on, OfficeAce tries to claim today’s check-in credits for every enabled account at DSH startup, then checks once a minute for enabled accounts not yet claimed today (upstream deduplicates by day). Only runs while DSH is running.',
   oaAutoClaimToggle: 'Claim daily sign-in credits automatically (off by default)',
+  oaSignupNoticeTitle: 'First time using OfficeAce? Activate first',
+  oaSignupNotice: 'New to OfficeAce? Register or activate it first on the Huawei Cloud OfficeAce web console or mini program, and claim your verified-student credits; otherwise no models may appear after signing in.',
+  caSignupNoticeTitle: 'First time using CodeArts? Activate first',
+  caSignupNotice: 'New to CodeArts? Activate it first on the Huawei Cloud CodeArts web console or mini program, and claim your verified-student credits; otherwise no models may appear after signing in.',
+  quickAutoClaimToggle: 'Enable daily auto check-in',
+  quickAutoClaimHint: 'When on, daily check-in credits are claimed automatically while DSH runs (also in Settings).',
   oaModelDetailToggle: 'Show the model and rate (Provider OfficeAce always shows)',
   oaKeepOneModel: 'Keep at least one model selected. Use "Select all" to enable all models.',
   oaExtraTitle: 'Extra gateway models',

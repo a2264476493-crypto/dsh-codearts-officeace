@@ -1295,6 +1295,17 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
                   </span>
                 </div>
 
+                <div className={styles.quickDockRow}>
+                  <Checkbox
+                    className={styles.check}
+                    checked={dockState.autoClaim}
+                    disabled={!dockState.writable || dockSavingKeys.has('autoClaim')}
+                    onChange={on => void toggleDock('autoClaim', on)}
+                    label={t('quickAutoClaimToggle')}
+                  />
+                  <span className={styles.quickDockHint}>{t('quickAutoClaimHint')}</span>
+                </div>
+
                 {loginUrl !== null && (
                   <p className={styles.hint}>
                     {t('openManually')}{' '}
@@ -1962,6 +1973,12 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
           </>
         ) : (
           <div className={styles.section}>
+            {!expired && (
+              <div className={styles.signupNotice} role="note">
+                <span className={styles.signupNoticeTitle}>{t('oaSignupNoticeTitle')}</span>
+                <span className={styles.signupNoticeBody}>{t('oaSignupNotice')}</span>
+              </div>
+            )}
             {expired && <p className={styles.hint}>{t('expiredHint')}</p>}
             <div className={styles.actions}>
               <Button variant="primary" disabled={busy || loginPending} onClick={() => void startOAuthLogin()}>

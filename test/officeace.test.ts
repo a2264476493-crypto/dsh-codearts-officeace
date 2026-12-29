@@ -685,6 +685,100 @@ describe('officeace routes (isolated temp DSH_HOME)', () => {
     expect(fc.invalidate).toHaveBeenCalledWith('b')
   })
 
+  it('accounts delete and successful login fire onAccountsChanged (runtime re-expose hook)', async () => {
+    writeOfficeAceAccount(makeAccount('a'))
+    writeOfficeAceAccount(makeAccount('b'), { activate: false })
+    const onChanged = vi.fn()
+    const h = accountsHandler(baseDeps({ onAccountsChanged: onChanged }), new Map())
+    const del = fakeRes()
+    await h(fakeReq('DELETE', '/api/officeace/accounts?id=b'), del as never)
+    expect(del.statusCode).toBe(200)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    const sessions = new Map()
+    const loginFn = vi.fn(async () => ({ url: 'https://auth.example/s', promise: Promise.resolve(makeAccount('c')) }))
+    const startH = loginStartHandler(baseDeps({ startLogin: loginFn, onAccountsChanged: onChanged }), sessions)
+    await startH(fakeReq('POST', '/api/officeace/login', {}), fakeRes() as never)
+    await new Promise(r => setTimeout(r, 40))
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('registerOfficeAce decouples provider exposure from management state (方案A)', async () => {
+    const { registerOfficeAce } = await import('../src/officeace/register.ts')
+    let regAdapter = 0
+    let regDir = 0
+    let disposes = 0
+    const ctx = {
+      llm: {
+        registerAdapter: () => { regAdapter += 1; return () => { disposes += 1 } },
+        registerConfigurableProviders: () => { regDir += 1; return () => { disposes += 1 } },
+      },
+      emit: () => {},
+      logger: { warn: () => {}, error: () => {} },
+      effect: () => {},
+    }
+    const handle = await registerOfficeAce(ctx as never, { settingsNs: {}, exposeProvider: false, modelRetryDelaysMs: [50] })
+    try {
+      // 管理态已就绪，但注册时未暴露 provider（模型选择器里不出现果办占位）
+      expect(handle.isProviderExposed()).toBe(false)
+      expect(handle.catalog).toBeTruthy()
+      expect(regAdapter).toBe(0)
+      expect(regDir).toBe(0)
+      // 登录成功后在运行时补注册（幂等）
+      handle.exposeProvider()
+      handle.exposeProvider()
+      expect(handle.isProviderExposed()).toBe(true)
+      expect(regAdapter).toBe(1)
+      expect(regDir).toBe(1)
+      // 末个账号被删后隐藏（幂等），并回收 disposer
+      handle.hideProvider()
+      handle.hideProvider()
+      expect(handle.isProviderExposed()).toBe(false)
+      expect(disposes).toBe(2)
+      // 可再次暴露
+      handle.exposeProvider()
+      expect(regAdapter).toBe(2)
+    } finally {
+      handle.release()
+    }
+    expect(disposes).toBe(4)
+  }, 20_000)
+
+  it('exposeProvider 半程注册失败会回收已注册的 adapter 且可重试（防泄漏/重复注册）', async () => {
+    const { registerOfficeAce } = await import('../src/officeace/register.ts')
+    let adapterRegs = 0
+    let adapterDisposes = 0
+    let dirCalls = 0
+    const ctx = {
+      llm: {
+        registerAdapter: () => { adapterRegs += 1; return () => { adapterDisposes += 1 } },
+        registerConfigurableProviders: () => {
+          dirCalls += 1
+          if (dirCalls === 1) throw new Error('boom')
+          return () => {}
+        },
+      },
+      emit: () => {},
+      logger: { warn: () => {}, error: () => {} },
+      effect: () => {},
+    }
+    const handle = await registerOfficeAce(ctx as never, { settingsNs: {}, exposeProvider: false, modelRetryDelaysMs: [50] })
+    try {
+      // 第一次：adapter 注册成功、目录注册抛错 → 必须回收已注册的 adapter，且保持未暴露
+      handle.exposeProvider()
+      expect(handle.isProviderExposed()).toBe(false)
+      expect(adapterRegs).toBe(1)
+      expect(adapterDisposes).toBe(1)
+      // 重试：应重新注册并成功暴露（不会因上一次残留而重复注册）
+      handle.exposeProvider()
+      expect(handle.isProviderExposed()).toBe(true)
+      expect(adapterRegs).toBe(2)
+    } finally {
+      handle.release()
+    }
+    expect(adapterDisposes).toBe(2)
+  }, 20_000)
+
   it('dock route persists display and autoclaim flags and rejects empty patch', async () => {
     const refreshLocal = vi.fn()
     const h = dockHandler({ refreshLocal })

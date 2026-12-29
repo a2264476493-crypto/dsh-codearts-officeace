@@ -108,6 +108,8 @@ declare const styles: {
   readonly "modelTrack": string
   readonly "name": string
   readonly "nameRow": string
+  readonly "quickDockHint": string
+  readonly "quickDockRow": string
   readonly "quotaBlock": string
   readonly "quotaLabel": string
   readonly "quotaMain": string
@@ -121,6 +123,9 @@ declare const styles: {
   readonly "section": string
   readonly "sectionHead": string
   readonly "sectionLabel": string
+  readonly "signupNotice": string
+  readonly "signupNoticeBody": string
+  readonly "signupNoticeTitle": string
   readonly "skeleton": string
   readonly "skeletonBreath": string
   readonly "skeletonRow": string

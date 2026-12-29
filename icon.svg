@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="b-blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5AA0FF"/><stop offset="1" stop-color="#2563EB"/></linearGradient>
+    <linearGradient id="b-amber" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FCC24E"/><stop offset="1" stop-color="#F97316"/></linearGradient>
+    <filter id="b-sh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#0f172a" flood-opacity="0.16"/></filter>
+  </defs>
+  <!-- 透明底：由宿主插件管理器提供圆角 tile，这里不再自带圆角背景，避免“图里套 tile”内缩。
+       双环（蓝=代码 </>、橙=文档/果办）整体略放大以满幅。 -->
+  <g transform="translate(128 128) scale(1.15) translate(-128 -128)">
+    <g filter="url(#b-sh)">
+      <rect x="34" y="72" width="106" height="112" rx="36" fill="none" stroke="url(#b-blue)" stroke-width="18"/>
+      <rect x="116" y="72" width="106" height="112" rx="36" fill="none" stroke="url(#b-amber)" stroke-width="18"/>
+    </g>
+    <!-- code glyph in left hole -->
+    <g fill="none" stroke="#2563EB" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M78 108l-13 20 13 20"/>
+      <path d="M100 108l13 20-13 20"/>
+      <path d="M93 103l-4 50"/>
+    </g>
+    <!-- document glyph in right hole -->
+    <g fill="none" stroke="#F97316" stroke-width="6" stroke-linecap="round">
+      <path d="M150 110h32"/><path d="M150 128h32"/><path d="M150 146h20"/>
+    </g>
+  </g>
+</svg>

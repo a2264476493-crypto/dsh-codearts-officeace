@@ -499,4 +499,29 @@ describe('codearts retry policy', () => {
     // 0.2.2 读旧拼写、0.2.3 读新拼写，两个必须是同一个上限。
     expect(budget.maxImageBytes).toBe(budget.requestImageMaxBytes)
   })
+
+  // 回归：只给像素预算(4MP)、不给单边上限时，超宽条图 5280×1000 会被投影成 4705×891，
+  // 像素没超但单边 4705 > 华为网关 4096px 上限，整轮请求持续报 "Image dimension ... exceeds max 4096px"。
+  // 钉住 requestImageMaxDimension 存在且严格 < 4096，并验证 5280×1000 投影后单边 ≤3840。
+  it('caps request image single side so >4:1 screenshots never exceed the 4096px gateway limit', () => {
+    const budget = REQUEST_IMAGE_BUDGETS
+    expect(budget.requestImageMaxDimension).toBeGreaterThan(0)
+    expect(budget.requestImageMaxDimension).toBeLessThan(4096)
+    // 复刻宿主 requestImageDimensions 的等比投影（min 像素预算、单边上限，向下取整）。
+    const project = (w: number, h: number): { w: number; h: number } => {
+      const scale = Math.min(
+        1,
+        Math.sqrt(budget.requestImagePixelBudget / (w * h)),
+        budget.requestImageMaxDimension / Math.max(w, h),
+      )
+      return { w: Math.max(1, Math.floor(w * scale)), h: Math.max(1, Math.floor(h * scale)) }
+    }
+    const wide = project(5280, 1000)
+    expect(wide).toEqual({ w: 3840, h: 727 })
+    expect(Math.max(wide.w, wide.h)).toBeLessThanOrEqual(3840)
+    expect(Math.max(wide.w, wide.h)).toBeLessThanOrEqual(4096)
+    // 普通 16:9 图不受影响（仍按像素预算缩到 ~2732×1536 以内）。
+    const normal = project(3840, 2160)
+    expect(Math.max(normal.w, normal.h)).toBeLessThanOrEqual(3840)
+  })
 })

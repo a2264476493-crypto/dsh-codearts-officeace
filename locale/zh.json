@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH CodeArts OfficeAce（码道 + 果办）",
+    "description": "非官方第三方衍生：把华为云 码道(CodeArts) 与 果办(OfficeAce) 聚合进 DSH，纯浏览器 OAuth 登录（PKCE + DPoP），多账号自动轮转、积分/用量/签到一目了然，免装果办桌面端。⚠️ 勿与上游同名包 dsh-codearts（作者 elegant01，第三方个人维护、并非华为官方）同装：两者都注册 codearts provider id，会冲突。"
+  }
+}

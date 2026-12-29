@@ -117,6 +117,7 @@ const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const
  */
 export const REQUEST_IMAGE_BUDGETS = {
   maxRequestImageBytes: 6_291_456,
+  requestImageMaxDimension: 3_840,
   requestImagePixelBudget: 4_194_304,
   /**
    * 单图上限。这个字段在宿主里有两个拼写：0.2.2 及以前读 `requestImageMaxBytes`，

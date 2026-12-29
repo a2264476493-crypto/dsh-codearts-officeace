@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH CodeArts OfficeAce",
+    "description": "Unofficial third-party aggregation of Huawei Cloud CodeArts and OfficeAce for DSH — browser OAuth login (PKCE + DPoP), automatic multi-account rotation, credits/usage/check-in at a glance, no OfficeAce desktop client needed. ⚠️ Do not install alongside the upstream same-name package dsh-codearts (by elegant01; also third-party, not Huawei official) — both register the codearts provider id and will conflict."
+  }
+}

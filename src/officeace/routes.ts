@@ -100,6 +100,8 @@ export interface OfficeAceRoutesDeps {
   coolingConcurrencyDetails?: () => readonly { id: string; kind: string; remainingMs: number }[]
   claimOne?: (account: OfficeAceAccount, cache: OfficeAceCreditCache) => Promise<OfficeAceClaimOutcome>
   startLogin?: typeof startLogin
+  /** 账号新增/删除后回调：用于运行时把果办 provider 暴露/隐藏（无需重启）。 */
+  onAccountsChanged?: () => void
   logger?: { warn(...args: unknown[]): void }
 }
 
@@ -692,6 +694,11 @@ export function loginStartHandler(deps: OfficeAceRoutesDeps, sessions: Map<strin
           entry.account = merged
           entry.conflict = conflict
           cache.invalidate(accountId)
+          try {
+            deps.onAccountsChanged?.()
+          } catch {
+            /* ignore */
+          }
           await deps.refreshModels?.().catch(() => {})
         })
         .catch((error: unknown) => {
@@ -836,6 +843,11 @@ export function accountsHandler(deps: OfficeAceRoutesDeps, sessions: Map<string,
               else writeOfficeAceAccount(account, { activate: true })
               if (entry !== undefined) entry.account = { ...account, storedAt: Date.now() }
               deps.creditsCache?.invalidate()
+              try {
+                deps.onAccountsChanged?.()
+              } catch {
+                /* ignore */
+              }
               await deps.refreshModels?.().catch(() => {})
             })
             .catch((error: unknown) => {
@@ -871,6 +883,11 @@ export function accountsHandler(deps: OfficeAceRoutesDeps, sessions: Map<string,
       if (id === '') return json(res, 400, { error: 'missing id' })
       if (!removeOfficeAceAccount(id)) return json(res, 404, { error: 'unknown id' })
       deps.creditsCache?.invalidate(id)
+      try {
+        deps.onAccountsChanged?.()
+      } catch {
+        /* ignore */
+      }
       void deps.refreshModels?.().catch(() => {})
       return json(res, 200, { ok: true })
     }

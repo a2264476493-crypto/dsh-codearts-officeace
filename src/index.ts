@@ -56,7 +56,7 @@ import { CodeArtsCreditCache } from './credits.ts'
 import { createCodeArtsAdapter, CODEARTS_PROVIDER } from './adapter.ts'
 import { probePiAiCompat } from './pi-ai-compat.ts'
 import { createCodeArtsShim, recentRequestShapes, recentUsageShapes } from './shim.ts'
-import { registerOfficeAce, type OfficeAceRegisterContext } from './officeace/register.ts'
+import { registerOfficeAce, type OfficeAceHandle, type OfficeAceRegisterContext } from './officeace/register.ts'
 import { registerOfficeAceRoutes, type OfficeAceRouteContext } from './officeace/routes.ts'
 import { hasOfficeAceAccount, readOfficeAceEnabledModels, writeOfficeAceEnabledModels, writeOfficeAceExtraSelection } from './officeace/store.ts'
 import { registerCodeArtsStatusRoute, runInteractiveLogin, summarizeClaims } from './web-status.ts'
@@ -143,8 +143,11 @@ export interface Config {
   /** Allowlist of CodeArts model ids offered in the model pickers. */
   enabledModels?: string[]
   /**
-   * 是否启用并列的 `officeace`（华为云果办）provider。默认关闭；存在
-   * `$DSH_HOME/.officeace-auth.json` 时也会自动启用。关闭时完全不注册 provider 与路由。
+   * 是否把果办（OfficeAce）模型暴露给对话与模型选择器。
+   * 管理路由（设置卡 / 登录 / 状态）**始终注册**，与是否暴露解耦；此开关只控制“模型是否出现”。
+   * 默认 true。设为 false 时即使已有账号也不暴露（仅保留管理路由，仍可登录/管理）；
+   * 登录成功或账号增删后会在运行时重新评估（有账号则补暴露，无需重启）；
+   * 但把 false 改回 true 需重载插件或触发一次账号变动才生效。
    */
   officeaceEnabled?: boolean
   /**
@@ -261,7 +264,7 @@ function unwrapConfig(value: unknown): Config {
 
 export const Config: z<Config> = z.object({
   enabledModels: z.array(z.string()).description('Model ids offered in the model pickers (empty means every model)').volatile(),
-  officeaceEnabled: z.boolean().default(true).description('OfficeAce (Huawei Cloud 果办) second provider; on by default so its settings card can log in. Set false to hide it. Also auto-enabled when $DSH_HOME/.officeace-auth.json exists.').volatile(),
+  officeaceEnabled: z.boolean().default(true).description('Expose the OfficeAce (Huawei Cloud 果办) models to chat and the model picker. The management routes (settings card / login / status) are always registered regardless; this switch only controls whether the models appear. On by default. When false, models stay hidden even with an account (management/login still works); a successful login or account change re-evaluates at runtime, but flipping false→true in config needs a reload to take effect.').volatile(),
   contextWindowOverrides: z.dict(z.natural()).description('Per-model contextWindow overrides (model id → tokens). Discovery reports the nominal server window, which the free tier may not actually serve (issue #9); an override wins over it, and the in-process learned upper bound still clamps it.').volatile(),
   maxTokensOverrides: z.dict(z.natural()).description('Per-model max output tokens (model id → tokens, issue #15). The override becomes that model\'s ceiling and may exceed the 65536 global cap; rejected values still self-heal by halving the ceiling.').volatile(),
   maxConcurrentPerAccount: z.natural().default(DEFAULT_MAX_CONCURRENT).description('Default per-account in-flight request cap (default 2). Upstream session slots depend on the plan: measured 3 on the free tier and 5 on enterprise (issue #16); leave one spare for the CodeArts web console. Applies immediately.').volatile(),
@@ -433,6 +436,35 @@ export async function apply(ctx: Context, rawConfig: Config): Promise<void> {
     concurrencyCapsNow = concurrencyCaps(current().maxConcurrentOverrides)
     pool.setMaxConcurrent(concurrencyNow)
     pool.setAccountCaps(concurrencyCapsNow)
+  }
+
+  // 果办管理态句柄：由 bootstrap 里的 registerOfficeAce 赋值，可能因 shim 起不来而为 undefined。
+  // 提成外层可变引用后：① 设置变更(onChange)能在「配置开关翻转」时运行时重评估暴露；
+  // ② 管理路由的 deps 可在句柄缺席时降级（不再因为注册失败整块 404）。
+  let oaHandle: OfficeAceHandle | undefined
+  /**
+   * 按「配置开关 + 是否有账号」重评估果办 provider 的暴露状态（幂等）。
+   * 配置变更与账号增删共用；句柄未就绪时安全空转。hide 时补一次 models-updated
+   * （exposeProvider 内部已自带 emit，避免重复抖动）。
+   */
+  const syncOfficeAceExposure = (): void => {
+    const want = current().officeaceEnabled !== false && hasOfficeAceAccount()
+    if (want) {
+      // exposeProvider 内部在真正注册时才 emit，这里不再重复广播。
+      oaHandle?.exposeProvider()
+      return
+    }
+    // 仅当确实从「已暴露」切到「隐藏」时才补一次广播，避免任意设置变更（onChange 会为
+    // 所有设置项触发）在本来就未暴露时反复 emit 造成前端无谓重算。
+    const wasExposed = oaHandle?.isProviderExposed() ?? false
+    oaHandle?.hideProvider()
+    if (wasExposed) {
+      try {
+        ctx.emit('llm/models-updated', 'officeace')
+      } catch {
+        /* 老宿主无此事件时忽略 */
+      }
+    }
   }
 
   /**
@@ -952,6 +984,8 @@ export async function apply(ctx: Context, rawConfig: Config): Promise<void> {
       applyLiveConfig()
       armAutoClaim()
       armKeepAliveDaemon()
+      // officeaceEnabled 在设置页翻转后要立即重评估果办 provider 暴露，避免必须重载插件。
+      syncOfficeAceExposure()
     },
   })
 
@@ -1302,47 +1336,54 @@ export async function apply(ctx: Context, rawConfig: Config): Promise<void> {
         releaseAdapter?.()
         releaseDirectory?.()
       }
-      // ---- OfficeAce（果办）并列 provider：开关开启或存在账号文件才启用 ----
+      // ---- OfficeAce（果办）：管理态常驻；**管理路由无条件注册**（即使 registerOfficeAce
+      //      抛错也不整块 404，deps 对句柄缺席做降级）；只有「是否把果办模型暴露给
+      //      对话/模型选择器」交给 officeaceEnabled / 是否有账号决定。
+      //      登录成功（账号新增）或配置开关翻转后在 syncOfficeAceExposure 里运行时重评估，无需重启。 ----
       try {
-        if (current().officeaceEnabled !== false || hasOfficeAceAccount()) {
-          const oaHandle = await registerOfficeAce(ctx as unknown as OfficeAceRegisterContext, {
-            settingsNs: officeAceSettingsNamespace(ctx),
-            enabledModels: () => readOfficeAceEnabledModels(),
-            resolveAttachments: () => ctx.get('attachments'),
-          })
-          writeDebugLog?.(`bootstrap: officeace provider registered (catalog=${oaHandle.catalog.current().length})`)
-          ctx.inject(['webServer'], webCtx =>
-            registerOfficeAceRoutes(webCtx as unknown as OfficeAceRouteContext, {
-              models: () => oaHandle.catalog.current(),
-              mainModels: oaHandle.mainCatalog,
-              extraModels: oaHandle.extraCatalog,
-              refreshModels: oaHandle.refreshModels,
-              refreshLocal: oaHandle.refreshLocal,
-              activeConcurrency: () => oaHandle.concurrencyLimiter.snapshotActive(),
-              waitingConcurrency: () => oaHandle.concurrencyLimiter.waitingCount(),
-              coolingConcurrency: () => oaHandle.concurrencyLimiter.coolingIds(),
-              coolingConcurrencyDetails: () => oaHandle.concurrencyLimiter.coolingDetails(),
-              rates: oaHandle.rates,
-              enabledModels: () => readOfficeAceEnabledModels(),
-              setEnabledModels: (ids: string[]) => {
-                writeOfficeAceEnabledModels(ids)
-                try {
-                  ctx.emit('llm/models-updated', 'officeace')
-                } catch {
-                  /* 老宿主无此事件时忽略 */
-                }
-              },
-              setExtraSelection: (ids: string[], ratios: Record<string, number>) => {
-                writeOfficeAceExtraSelection(ids, ratios)
-              },
-              creditsCache: oaHandle.creditsCache,
-              logger: ctx.logger,
-            }),
-          )
-        }
+        const exposureWanted = current().officeaceEnabled !== false && hasOfficeAceAccount()
+        oaHandle = await registerOfficeAce(ctx as unknown as OfficeAceRegisterContext, {
+          settingsNs: officeAceSettingsNamespace(ctx),
+          enabledModels: () => readOfficeAceEnabledModels(),
+          resolveAttachments: () => ctx.get('attachments'),
+          exposeProvider: exposureWanted,
+        })
+        writeDebugLog?.(`bootstrap: officeace management registered (exposed=${String(oaHandle.isProviderExposed())}, catalog=${oaHandle.catalog.current().length})`)
       } catch (error: unknown) {
-        ctx.logger.warn('dsh-codearts: officeace provider 注册失败', error)
+        // 管理态起不来（如 shim 端口绑定失败）也不能连累管理路由：下面照样注册路由，
+        // 句柄缺席时卡片仍能显示状态/登录入口，而不是「读不到插件状态(HTTP 404)」死循环。
+        ctx.logger.warn('dsh-codearts: officeace 注册失败（管理路由仍会注册）', error)
       }
+      ctx.inject(['webServer'], webCtx =>
+        registerOfficeAceRoutes(webCtx as unknown as OfficeAceRouteContext, {
+          models: () => oaHandle?.catalog.current() ?? [],
+          mainModels: () => oaHandle?.mainCatalog() ?? [],
+          extraModels: () => oaHandle?.extraCatalog() ?? [],
+          refreshModels: () => (oaHandle !== undefined ? oaHandle.refreshModels() : Promise.reject(new Error('officeace 尚未就绪'))),
+          refreshLocal: () => oaHandle?.refreshLocal(),
+          activeConcurrency: () => oaHandle?.concurrencyLimiter.snapshotActive() ?? {},
+          waitingConcurrency: () => oaHandle?.concurrencyLimiter.waitingCount() ?? 0,
+          coolingConcurrency: () => oaHandle?.concurrencyLimiter.coolingIds() ?? [],
+          coolingConcurrencyDetails: () => oaHandle?.concurrencyLimiter.coolingDetails() ?? [],
+          rates: () => oaHandle?.rates() ?? {},
+          enabledModels: () => readOfficeAceEnabledModels(),
+          setEnabledModels: (ids: string[]) => {
+            writeOfficeAceEnabledModels(ids)
+            try {
+              ctx.emit('llm/models-updated', 'officeace')
+            } catch {
+              /* 老宿主无此事件时忽略 */
+            }
+          },
+          setExtraSelection: (ids: string[], ratios: Record<string, number>) => {
+            writeOfficeAceExtraSelection(ids, ratios)
+          },
+          // 句柄存在时用它的缓存实例；缺席时留空让 routes 回退到全局单例。
+          creditsCache: oaHandle?.creditsCache,
+          onAccountsChanged: () => syncOfficeAceExposure(),
+          logger: ctx.logger,
+        }),
+      )
       startup.stage = 'discovery'
       // 首轮发现等它完成（自带超时）；超时就按空目录继续，发现循环随后补上。
       await discover(AbortSignal.any([abort.signal, AbortSignal.timeout(STARTUP_DISCOVERY_MS)]))
