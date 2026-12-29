@@ -143,7 +143,7 @@ shim 只监听回环地址，并校验 Host、Origin 与本进程随机密钥，
 
 ## 更新日志
 
-各版本的改动见 [CHANGELOG.md](https://github.com/a2264476493-crypto/dsh-codearts-officeace/blob/main/CHANGELOG.md)。
+各版本的改动见 [CHANGELOG.md](https://github.com/yuxian-yuxian/dsh-codearts-officeace/blob/main/CHANGELOG.md)。
 
 ## 免责声明
 
