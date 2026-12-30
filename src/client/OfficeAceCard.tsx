@@ -1289,12 +1289,13 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
               <div className={styles.section}>
                 <div className={`${styles.listHead} ${styles.listHeadEnd}`}>
                   <span className={styles.listOps}>
-                    <span className={styles.headToggle} title={t('quickAutoClaimHint')}>
+                    <span className={styles.headToggle}>
                       <Checkbox
                         className={styles.check}
                         checked={dockState.autoClaim}
                         disabled={!dockState.writable || dockSavingKeys.has('autoClaim')}
                         onChange={on => void toggleDock('autoClaim', on)}
+                        title={t('quickAutoClaimHint')}
                         label={t('quickAutoClaimShort')}
                       />
                     </span>

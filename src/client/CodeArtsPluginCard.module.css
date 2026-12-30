@@ -821,6 +821,7 @@
   justify-self: end;
 }
 
+/* 下面两条只服务 extraChoiceRow：主模型行（码道 / 果办）已统一收进 .choiceTail。 */
 .modelChoices .choiceRow .choiceInfo {
   grid-column: 3;
   grid-row: 1;
