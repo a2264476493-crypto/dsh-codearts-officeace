@@ -1793,6 +1793,10 @@
     grid-column: 1;
     grid-row: 2;
     justify-self: start;
+    box-sizing: border-box;
+    height: 20px;
+    padding: 0 4px;
+    line-height: 20px;
   }
 
   .modelChoices .choiceRow.extraChoiceRow {
@@ -1818,6 +1822,13 @@
     flex-wrap: wrap;
     column-gap: 4px;
     row-gap: 2px;
+  }
+
+  .modelChoices .choiceRow:not(.extraChoiceRow) .choiceTail .modelMeta {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    line-height: 20px;
   }
 
   /* 第二行的测试按钮/占位固定靠右，信息簇靠左。 */
