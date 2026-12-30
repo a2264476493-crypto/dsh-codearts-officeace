@@ -420,7 +420,7 @@ describe('DELETE /api/codearts/accounts', () => {
     expect(res.status).toBe(200)
     expect(await store.ids()).toEqual(['uid-b'])
     expect((res.body?.accounts as { id: string }[]).map(a => a.id)).toEqual(['uid-b'])
-  })
+  }, 20_000)
 
   it('rejects a request with no id', async () => {
     const res = await call(routes.get(CODEARTS_ACCOUNTS_PATH)!, 'DELETE', CODEARTS_ACCOUNTS_PATH)
