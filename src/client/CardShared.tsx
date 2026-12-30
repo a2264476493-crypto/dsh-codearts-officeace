@@ -687,43 +687,45 @@ export function ModelChoiceRow(props: ModelChoiceRowProps): React.ReactElement {
         onOutputCommit={onOutputCommit}
         t={t}
       />
-      <span className={styles.choiceInfo}>
-        {modelBusy === true && <Tag tone="warning">{t('modelBusyNow')}</Tag>}
-        {choice.benefit === true && (
-          <Tag tone={choice.blocked === true ? 'warning' : 'success'}>
-            {choice.blocked === true ? t('benefitBlocked') : t('benefit')}
-          </Tag>
-        )}
-        {choice.error !== undefined && (
-          <span title={choice.error} style={{ cursor: 'help' }}>
-            <Tag tone="warning">{t('modelError')}</Tag>
-          </span>
-        )}
-        {result !== undefined && (
-          <span title={result.ms === undefined ? result.message : `${result.message}（${result.ms} ms）`}>
-            <Tag tone={result.ok ? 'success' : 'warning'}>{result.ok ? t('testOk') : t('testFailed')}</Tag>
-          </span>
-        )}
-        {(choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined || choice.nightDiscount === true) && (
-          <span
-            className={styles.modelMeta}
-            title={choice.nightDiscount === true ? '夜间优惠（该型号有分时段折扣）' : undefined}
-          >
-            {choice.nightDiscount === true && <NightDiscountBadge />}
-            {[
-              choice.ratio,
-              choice.supportsImages === true ? t('modelImages') : undefined,
-              choice.invokeCount !== undefined ? t('modelInvoked', { n: choice.invokeCount }) : undefined,
-            ].filter(Boolean).join(' · ')}
-          </span>
-        )}
-      </span>
-      <span className={styles.choiceActions}>
-        {checked && (
-          <Button variant="outline" size="sm" disabled={testingId !== null} onClick={onTest}>
-            {testingId === choice.id ? t('testingModel') : t('testModel')}
-          </Button>
-        )}
+      <span className={styles.choiceTail}>
+        <span className={styles.choiceInfo}>
+          {modelBusy === true && <Tag tone="warning">{t('modelBusyNow')}</Tag>}
+          {choice.benefit === true && (
+            <Tag tone={choice.blocked === true ? 'warning' : 'success'}>
+              {choice.blocked === true ? t('benefitBlocked') : t('benefit')}
+            </Tag>
+          )}
+          {choice.error !== undefined && (
+            <span title={choice.error} style={{ cursor: 'help' }}>
+              <Tag tone="warning">{t('modelError')}</Tag>
+            </span>
+          )}
+          {result !== undefined && (
+            <span title={result.ms === undefined ? result.message : `${result.message}（${result.ms} ms）`}>
+              <Tag tone={result.ok ? 'success' : 'warning'}>{result.ok ? t('testOk') : t('testFailed')}</Tag>
+            </span>
+          )}
+          {(choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined || choice.nightDiscount === true) && (
+            <span
+              className={styles.modelMeta}
+              title={choice.nightDiscount === true ? '夜间优惠（该型号有分时段折扣）' : undefined}
+            >
+              {choice.nightDiscount === true && <NightDiscountBadge />}
+              {[
+                choice.ratio,
+                choice.supportsImages === true ? t('modelImages') : undefined,
+                choice.invokeCount !== undefined ? t('modelInvoked', { n: choice.invokeCount }) : undefined,
+              ].filter(Boolean).join(' · ')}
+            </span>
+          )}
+        </span>
+        <span className={styles.choiceActions}>
+          {checked && (
+            <Button variant="outline" size="sm" disabled={testingId !== null} onClick={onTest}>
+              {testingId === choice.id ? t('testingModel') : t('testModel')}
+            </Button>
+          )}
+        </span>
       </span>
     </div>
   )
