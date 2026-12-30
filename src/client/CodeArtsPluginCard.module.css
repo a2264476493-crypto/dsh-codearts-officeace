@@ -1769,8 +1769,9 @@
 
 @container codearts (max-width: 560px) {
   .modelChoices .choiceRow {
-    /* 单行优先：名称可省略，规格与「测试/信息簇」各占一列；次要倍率文字隐藏，不折行。 */
-    grid-template-columns: minmax(0, 1fr) max-content max-content;
+    /* 单行优先：名称可省略，规格与「测试/信息簇」各占一列；次要倍率文字隐藏，不折行。
+       尾簇轨道允许收缩，极端情况下（多个警示 Tag 同时出现）由 .choiceTail 内部换行兜底。 */
+    grid-template-columns: minmax(0, 1fr) max-content minmax(0, max-content);
   }
 
   .modelChoices .choiceRow .modelCheck {
@@ -1802,6 +1803,9 @@
   .modelChoices .choiceRow .choiceTail {
     grid-column: 3;
     grid-row: 1;
+    flex-wrap: wrap;
+    column-gap: 4px;
+    row-gap: 2px;
   }
 
   /* 窄容器不折行：先把次要的倍率/识图文字藏掉，测试按钮与规格仍在同一行。 */
