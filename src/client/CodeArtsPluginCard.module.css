@@ -778,8 +778,8 @@
 
 .modelChoices .choiceRow {
   display: grid;
-  /* 名称(可缩可省略) | 规格(内容宽) | 信息簇(内容宽,最多占满) | 测试(内容宽) */
-  grid-template-columns: minmax(0, 1fr) max-content minmax(0, max-content) max-content;
+  /* 固定表格列：名称可缩 | 规格定宽 | 信息簇 | 测试位定宽（未勾选也留空，保证各行列对齐）。 */
+  grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr) 56px;
   align-items: center;
   gap: 0 10px;
   margin: 0;
@@ -818,7 +818,7 @@
 .modelChoices .choiceRow .windowButton {
   grid-column: 2;
   grid-row: 1;
-  justify-self: end;
+  justify-self: start;
 }
 
 /* 下面两条只服务 extraChoiceRow：主模型行（码道 / 果办）已统一收进 .choiceTail。 */
@@ -898,6 +898,16 @@
 .modelChoices .choiceRow .choiceTail button {
   white-space: nowrap;
   flex: 0 0 auto;
+  min-width: 52px;
+  justify-content: center;
+}
+
+/* 未勾选的行也保留测试按钮的宽度，避免倍率/识图文字在行尾左右跳。 */
+.testPlaceholder {
+  display: inline-block;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 28px;
 }
 
 .modelChoices .choiceRow .windowPopover {
@@ -1769,9 +1779,8 @@
 
 @container codearts (max-width: 560px) {
   .modelChoices .choiceRow {
-    /* 单行优先：名称可省略，规格与「测试/信息簇」各占一列；次要倍率文字隐藏，不折行。
-       尾簇轨道允许收缩，极端情况下（多个警示 Tag 同时出现）由 .choiceTail 内部换行兜底。 */
-    grid-template-columns: minmax(0, 1fr) max-content minmax(0, max-content);
+    /* 窄容器整行折成两行：第一行 名称 + 规格，第二行 信息簇 + 测试（整簇换行，不塞在行尾）。 */
+    grid-template-columns: minmax(0, 1fr) 150px;
   }
 
   .modelChoices .choiceRow .modelCheck {
@@ -1782,6 +1791,7 @@
   .modelChoices .choiceRow .windowButton {
     grid-column: 2;
     grid-row: 1;
+    justify-self: start;
   }
 
   .modelChoices .choiceRow.extraChoiceRow {
@@ -1801,16 +1811,19 @@
   }
 
   .modelChoices .choiceRow .choiceTail {
-    grid-column: 3;
-    grid-row: 1;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
     flex-wrap: wrap;
     column-gap: 4px;
     row-gap: 2px;
+    margin-top: 4px;
   }
 
-  /* 窄容器不折行：先把次要的倍率/识图文字藏掉，测试按钮与规格仍在同一行。 */
-  .modelChoices .choiceRow .choiceTail .modelMeta {
-    display: none;
+  /* 第二行的测试按钮/占位固定靠右，信息簇靠左。 */
+  .modelChoices .choiceRow .choiceTail button,
+  .modelChoices .choiceRow .choiceTail .testPlaceholder {
+    margin-left: auto;
   }
 
   .modelChoices .choiceRow .windowPopover {

@@ -717,6 +717,7 @@ export function ModelChoiceRow(props: ModelChoiceRowProps): React.ReactElement {
             {testingId === choice.id ? t('testingModel') : t('testModel')}
           </Button>
         )}
+        {!checked && <span className={styles.testPlaceholder} aria-hidden="true" />}
         {result !== undefined && (
           <span title={result.ms === undefined ? result.message : `${result.message}（${result.ms} ms）`}>
             <Tag tone={result.ok ? 'success' : 'warning'}>{result.ok ? t('testOk') : t('testFailed')}</Tag>

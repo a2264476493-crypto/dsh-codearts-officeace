@@ -1778,6 +1778,9 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                                 {testingId === choice.id ? t('testingModel') : t('testModel')}
                               </Button>
                             )}
+                            {!draft.includes(choice.id) && (
+                              <span className={styles.testPlaceholder} aria-hidden="true" />
+                            )}
                             {result !== undefined && (
                               <span title={result.ms === undefined ? result.message : `${result.message}（${result.ms} ms）`}>
                                 <Tag tone={result.ok ? 'success' : 'warning'}>{result.ok ? t('testOk') : t('testFailed')}</Tag>

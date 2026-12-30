@@ -136,6 +136,7 @@ declare const styles: {
   readonly "statusLine": string
   readonly "tabPanel": string
   readonly "tabs": string
+  readonly "testPlaceholder": string
   readonly "trendTip": string
   readonly "usageTip": string
   readonly "usageTipName": string
