@@ -1778,19 +1778,19 @@
 }
 
 @container codearts (max-width: 560px) {
-  .modelChoices .choiceRow {
-    /* 窄容器整行折成两行：第一行 名称 + 规格，第二行 信息簇 + 测试（整簇换行，不塞在行尾）。 */
-    grid-template-columns: minmax(0, 1fr) 150px;
+  .modelChoices .choiceRow:not(.extraChoiceRow) {
+    /* 窄容器整行折成两行：第一行只留名称；第二行 规格 + 信息簇 + 测试。 */
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
   }
 
-  .modelChoices .choiceRow .modelCheck {
+  .modelChoices .choiceRow:not(.extraChoiceRow) .modelCheck {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .modelChoices .choiceRow:not(.extraChoiceRow) .windowButton {
     grid-column: 1;
-    grid-row: 1;
-  }
-
-  .modelChoices .choiceRow .windowButton {
-    grid-column: 2;
-    grid-row: 1;
+    grid-row: 2;
     justify-self: start;
   }
 
@@ -1810,8 +1810,8 @@
     grid-row: 1;
   }
 
-  .modelChoices .choiceRow .choiceTail {
-    grid-column: 1 / -1;
+  .modelChoices .choiceRow:not(.extraChoiceRow) .choiceTail {
+    grid-column: 2 / -1;
     grid-row: 2;
     justify-content: flex-start;
     flex-wrap: wrap;
@@ -1826,9 +1826,9 @@
     margin-left: auto;
   }
 
-  .modelChoices .choiceRow .windowPopover {
+  .modelChoices .choiceRow:not(.extraChoiceRow) .windowPopover {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
   }
 }
 
