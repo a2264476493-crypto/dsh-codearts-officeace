@@ -69,6 +69,7 @@ declare const styles: {
   readonly "groupHeadFirst": string
   readonly "groupLabel": string
   readonly "headText": string
+  readonly "headToggle": string
   readonly "header": string
   readonly "headerAside": string
   readonly "heatAxis": string
@@ -108,8 +109,6 @@ declare const styles: {
   readonly "modelTrack": string
   readonly "name": string
   readonly "nameRow": string
-  readonly "quickDockHint": string
-  readonly "quickDockRow": string
   readonly "quotaBlock": string
   readonly "quotaLabel": string
   readonly "quotaMain": string

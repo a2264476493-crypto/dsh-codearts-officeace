@@ -183,6 +183,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   margin-top: 4px;
 }
 
@@ -201,6 +202,24 @@
   align-items: center;
   gap: 8px;
   flex: none;
+}
+
+/* 账号页头部的紧凑开关：放在「添加账号」左侧，窄宽时与按钮组一起换行。 */
+.headToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.headToggle .check {
+  flex: 0 0 auto;
+}
+
+.headToggle .check > span:last-child {
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .manualForm {
@@ -244,39 +263,6 @@
   display: flex;
   justify-content: flex-end;
   padding: 10px 0 0;
-}
-
-/* 账号页里的「开启每日自动签到」快捷开关：让新用户不翻设置页也能发现。
-   两行布局：第一行是完整标签（不许像设置页那样省略成「开…」），第二行是灰色说明。 */
-.quickDockRow {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-  margin-top: 12px;
-  padding: 8px 10px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-module-platform);
-}
-
-/* 覆写共享 .check 的“占满+省略”规则：快捷开关的标签要完整显示、不被截成「开…」。
-   只作用于 Checkbox 的直系最后一个 span（标签文本），不扩大作用域到内部控件 span。 */
-.quickDockRow .check {
-  flex: 0 0 auto;
-}
-
-.quickDockRow .check > span:last-child {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
-
-.quickDockHint {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
-  flex: 0 0 auto;
 }
 
 /* 果办登录前的小程序注册提醒：醒目但不刺眼，登录按钮正上方。 */

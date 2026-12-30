@@ -1224,6 +1224,15 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
               <div className={styles.section}>
                 <div className={`${styles.listHead} ${styles.listHeadEnd}`}>
                   <span className={styles.listOps}>
+                    <span className={styles.headToggle} title={t('quickAutoClaimHint')}>
+                      <Checkbox
+                        className={styles.check}
+                        checked={dock.autoClaim}
+                        disabled={!dockWritable || dockSavingKeys.has('autoClaim')}
+                        onChange={on => void toggleDock('autoClaim', on)}
+                        label={t('quickAutoClaimShort')}
+                      />
+                    </span>
                     <Button
                       variant="outline"
                       size="sm"

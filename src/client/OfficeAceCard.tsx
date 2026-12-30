@@ -1289,21 +1289,19 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
               <div className={styles.section}>
                 <div className={`${styles.listHead} ${styles.listHeadEnd}`}>
                   <span className={styles.listOps}>
+                    <span className={styles.headToggle} title={t('quickAutoClaimHint')}>
+                      <Checkbox
+                        className={styles.check}
+                        checked={dockState.autoClaim}
+                        disabled={!dockState.writable || dockSavingKeys.has('autoClaim')}
+                        onChange={on => void toggleDock('autoClaim', on)}
+                        label={t('quickAutoClaimShort')}
+                      />
+                    </span>
                     <Button variant="primary" size="sm" disabled={busy || loginPending} onClick={() => void startOAuthLogin()}>
                       {loginPending && reloginId === null ? t('signingIn') : t('addAccount')}
                     </Button>
                   </span>
-                </div>
-
-                <div className={styles.quickDockRow}>
-                  <Checkbox
-                    className={styles.check}
-                    checked={dockState.autoClaim}
-                    disabled={!dockState.writable || dockSavingKeys.has('autoClaim')}
-                    onChange={on => void toggleDock('autoClaim', on)}
-                    label={t('quickAutoClaimToggle')}
-                  />
-                  <span className={styles.quickDockHint}>{t('quickAutoClaimHint')}</span>
                 </div>
 
                 {loginUrl !== null && (

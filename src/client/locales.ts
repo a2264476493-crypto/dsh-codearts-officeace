@@ -253,6 +253,7 @@ export interface CodeArtsSettingsKey {
   caSignupNotice: string
   quickAutoClaimToggle: string
   quickAutoClaimHint: string
+  quickAutoClaimShort: string
   displayQueueWaitTitle: string
   displayQueueWaitHint: string
   displayQueueWaitToggle: string
@@ -590,6 +591,7 @@ export const zh: CodeArtsSettingsKey = {
   caSignupNotice: '首次使用码道，请先在「华为云码道」网页版或小程序完成开通，并领取学生认证额度；否则登录后可能不显示可用模型。',
   quickAutoClaimToggle: '开启每日自动签到',
   quickAutoClaimHint: '开启后，DSH 运行时会自动领取每日签到积分（也可在「设置」页管理）。',
+  quickAutoClaimShort: '自动签到',
   oaModelDetailToggle: '显示模型与倍率（Provider OfficeAce 不受影响，始终显示）',
   oaKeepOneModel: '至少保留勾选 1 个模型；想全部启用请点「全选」后保存。',
   oaExtraTitle: '网关额外型号',
@@ -921,6 +923,7 @@ export const en: CodeArtsSettingsKey = {
   caSignupNotice: 'New to CodeArts? Activate it first on the Huawei Cloud CodeArts web console or mini program, and claim your verified-student credits; otherwise no models may appear after signing in.',
   quickAutoClaimToggle: 'Enable daily auto check-in',
   quickAutoClaimHint: 'When on, daily check-in credits are claimed automatically while DSH runs (also in Settings).',
+  quickAutoClaimShort: 'Auto check-in',
   oaModelDetailToggle: 'Show the model and rate (Provider OfficeAce always shows)',
   oaKeepOneModel: 'Keep at least one model selected. Use "Select all" to enable all models.',
   oaExtraTitle: 'Extra gateway models',
