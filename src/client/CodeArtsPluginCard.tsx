@@ -37,6 +37,7 @@ import {
   formatStored,
   formatTokens,
   formatWindow,
+  localizedNightDiscountNote,
   modelName,
   outputStopIndex,
   windowStopIndex,
@@ -74,7 +75,7 @@ export function ModelChoiceMeta({
   choice,
   t,
 }: {
-  choice: Pick<ModelChoice, 'benefit' | 'ratio' | 'nightDiscount' | 'supportsImages' | 'invokeCount'>
+  choice: Pick<ModelChoice, 'benefit' | 'ratio' | 'nightDiscount' | 'nightDiscountNote' | 'supportsImages' | 'invokeCount'>
   t: CodeArtsPluginCardInjected['t']
 }): React.ReactElement | null {
   const discount = choice.benefit !== true && choice.nightDiscount === true
@@ -84,9 +85,10 @@ export function ModelChoiceMeta({
     choice.invokeCount !== undefined ? t('modelInvoked', { n: choice.invokeCount }) : undefined,
   ].filter(Boolean).join(' · ')
   if (!discount && text === '') return null
+  const discountLabel = discount ? localizedNightDiscountNote(choice.nightDiscountNote, t) ?? t('modelOffPeakDiscount') : undefined
   return (
-    <span className={styles.modelMeta}>
-      {discount && <NightDiscountBadge label={t('modelOffPeakDiscount')} hasText={text !== ''} />}
+    <span className={styles.modelMeta} title={discountLabel}>
+      {discount && <NightDiscountBadge label={discountLabel} hasText={text !== ''} />}
       {text}
     </span>
   )

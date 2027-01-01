@@ -230,6 +230,7 @@ function choiceList(deps: OfficeAceRoutesDeps): CodeArtsModelChoice[] {
       name: cleanName,
       ...(ratioText === undefined ? {} : { ratio: ratioText }),
       ...(m.nightDiscount === true ? { nightDiscount: true } : {}),
+      ...(m.nightDiscount === true && m.nightDiscountNote !== undefined ? { nightDiscountNote: m.nightDiscountNote } : {}),
       supportsImages: m.supportsImages === true,
       contextWindow: ctxOv ?? m.contextWindow,
       ...(ctxDiscovered === undefined ? {} : { contextWindowDiscovered: ctxDiscovered }),
@@ -247,10 +248,8 @@ function selectionOfDeps(deps: OfficeAceRoutesDeps, enabled: readonly string[] |
   const actualEnabled = enabled ?? enabledFn()
   const setEnabled = deps.setEnabledModels ?? writeOfficeAceEnabledModels
   const fullChoices = choiceList(deps)
-  const sel = selectionOf(fullChoices, actualEnabled, setEnabled !== undefined)
-  // 共享 selectionOf 会按固定字段重建 choice 对象（丢弃 nightDiscount）；这里在果办侧补回，不动码道共享函数。
-  const leafIds = new Set(fullChoices.filter((c) => c.nightDiscount === true).map((c) => c.id))
-  return { ...sel, choices: sel.choices.map((c) => (leafIds.has(c.id) ? { ...c, nightDiscount: true } : c)) }
+  // 共享 selectionOf 已透传 nightDiscount 与其 hover 说明，果办不再单独二次补字段。
+  return selectionOf(fullChoices, actualEnabled, setEnabled !== undefined)
 }
 
 export interface OfficeAceExtraChoiceRow {
@@ -258,6 +257,7 @@ export interface OfficeAceExtraChoiceRow {
   name: string
   ratio?: string
   nightDiscount?: boolean
+  nightDiscountNote?: { zh?: string; en?: string }
   contextWindow: number
   contextWindowDiscovered?: number
   contextWindowOverride?: number
@@ -314,6 +314,7 @@ export function buildOfficeAceExtraSelectionPayload(
       name: cleanName,
       ...(m.ratio === undefined ? {} : { ratio: m.ratio }),
       ...(m.nightDiscount === true ? { nightDiscount: true } : {}),
+      ...(m.nightDiscount === true && m.nightDiscountNote !== undefined ? { nightDiscountNote: m.nightDiscountNote } : {}),
       contextWindow: m.contextWindow,
       ...(m.contextWindowDiscovered !== undefined ? { contextWindowDiscovered: m.contextWindowDiscovered } : {}),
       ...(m.contextWindowDiscovered !== undefined ? { contextWindowOverride: m.contextWindow } : {}),

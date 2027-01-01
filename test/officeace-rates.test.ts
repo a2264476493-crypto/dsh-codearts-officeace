@@ -3,6 +3,7 @@ import { stripModelSuffixes } from '../src/catalog.ts'
 import { partitionOfficeAceModels } from '../src/officeace/catalog.ts'
 import {
   hasOfficeAceNightDiscount,
+  officeAceNightDiscountNote,
   officeAceEffectiveRate,
   parseOfficeAceRateRules,
   resolveActiveOfficeAceRateRule,
@@ -109,6 +110,24 @@ describe('OfficeAce 分时段倍率（credit_cost_rules）', () => {
     const stripCard = (n: string): string => (stripModelSuffixes(n) || n).replace(/\s*🌿\s*$/, '').trim()
     expect(stripCard('GLM-5.2 🌿 · x0.49')).toBe('GLM-5.2')
     expect(stripCard('GLM-5.3 · x0.79')).toBe('GLM-5.3')
+  })
+
+  it('builds peak/off-peak time ranges for the leaf hover tooltip from official rules', () => {
+    expect(officeAceNightDiscountNote(NIGHT_RULES, 0.7)).toEqual({
+      zh: '峰时 08:00–21:00 0.70x；谷时 21:00–次日08:00 0.49x（Asia/Shanghai）',
+      en: 'Peak 08:00–21:00 0.70x; Off-peak 21:00–08:00 next day 0.49x (Asia/Shanghai)',
+    })
+    expect(officeAceNightDiscountNote(
+      parseOfficeAceRateRules([{ condition_type: 'always', credit_cost_coefficient: '0.79' }]),
+      0.79,
+    )).toBeUndefined()
+    const list = partitionOfficeAceModels([{ id: 'glm-5.2' }], { 'glm-5.2': 0.7 }).main
+    const catalog = buildOfficeAceCatalog(list, { 'glm-5.2': 0.7 }, {}, {}, { rules: { 'glm-5.2': NIGHT_RULES } })
+    expect(catalog[0]?.nightDiscountNote?.zh).toContain('21:00–次日08:00')
+    // 三位小数不被四舍五入成 0.50x，避免 tooltip 与真实计费系数不一致。
+    expect(officeAceNightDiscountNote(parseOfficeAceRateRules([
+      { condition_type: 'time', credit_cost_coefficient: '0.495', start_time: '21:00:00', end_time: '08:00:00' },
+    ]), 0.7)?.zh).toContain('0.495x')
   })
 })
 

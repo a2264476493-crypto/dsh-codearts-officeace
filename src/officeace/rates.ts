@@ -10,6 +10,8 @@
  * @module dsh-codearts/officeace/rates
  */
 
+import type { NightDiscountNote } from '../catalog.ts'
+
 export interface OfficeAceRateRule {
   conditionType: string
   creditCostCoefficient: string
@@ -144,4 +146,53 @@ export function hasOfficeAceNightDiscount(
     : alwaysBase ?? (timeValues.length >= 2 ? Math.max(...timeValues) : undefined)
   if (base === undefined) return false
   return timeValues.some((value) => value < base)
+}
+
+function clockText(raw: string | undefined): string | undefined {
+  if (raw === undefined || !HHMMSS.test(raw)) return undefined
+  return raw.slice(0, 5)
+}
+
+function coefficientLabel(value: number): string {
+  const rounded = Number(value.toFixed(4))
+  const text = Number.isInteger(rounded * 100) ? rounded.toFixed(2) : String(rounded)
+  return `${text}x`
+}
+
+/**
+ * 由官方分时规则生成「峰谷区间」悬浮说明：
+ * - 基准倍率以上的时段叫峰时，严格低于基准的叫谷时；
+ * - 跨零点标「次日」，时区缺省 Asia/Shanghai；同系数峰谷多时段按规则顺序列出。
+ * 仅用于绿叶 hover 文案，不参与费率计算。
+ */
+export function officeAceNightDiscountNote(
+  rules: readonly OfficeAceRateRule[] | undefined,
+  baseRate?: number,
+): NightDiscountNote | undefined {
+  if (!Array.isArray(rules)) return undefined
+  const timed = rules
+    .filter((rule) => rule.conditionType === 'time')
+    .map((rule) => ({ rule, coef: Number(rule.creditCostCoefficient), start: parseClock(rule.startTime), end: parseClock(rule.endTime) }))
+    .filter((item) => Number.isFinite(item.coef) && item.start !== undefined && item.end !== undefined && clockText(item.rule.startTime) !== undefined && clockText(item.rule.endTime) !== undefined)
+    .sort((a, b) => b.coef - a.coef)
+  if (timed.length === 0) return undefined
+  const base = typeof baseRate === 'number' && Number.isFinite(baseRate)
+    ? baseRate
+    : Math.max(...timed.map((item) => item.coef))
+  const zone = timed.find((item) => item.rule.timeZone !== undefined)?.rule.timeZone ?? DEFAULT_TIME_ZONE
+  const rangeOf = (start: string, end: string, en: boolean): string => {
+    const s = clockText(start) as string
+    const e = clockText(end) as string
+    if (s === e) return en ? 'all day' : '全天'
+    const cross = (parseClock(end) as number) < (parseClock(start) as number)
+    return cross
+      ? (en ? `${s}–${e} next day` : `${s}–次日${e}`)
+      : `${s}–${e}`
+  }
+  const partsZh = timed.map((item) => `${item.coef < base ? '谷时' : '峰时'} ${rangeOf(item.rule.startTime as string, item.rule.endTime as string, false)} ${coefficientLabel(item.coef)}`)
+  const partsEn = timed.map((item) => `${item.coef < base ? 'Off-peak' : 'Peak'} ${rangeOf(item.rule.startTime as string, item.rule.endTime as string, true)} ${coefficientLabel(item.coef)}`)
+  return {
+    zh: `${partsZh.join('；')}（${zone}）`,
+    en: `${partsEn.join('; ')} (${zone})`,
+  }
 }

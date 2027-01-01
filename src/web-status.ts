@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { CodeArtsAccountStore, CodeArtsAccountSummary } from './auth.ts'
 import { AKSK_ACCOUNT_ID, MANUAL_ACCOUNT_ID, credentialFromOAuth } from './auth.ts'
 import { DEFAULT_MAX_CONCURRENT, type AccountRuntime } from './account-pool.ts'
-import type { CodeArtsCatalog, CodeArtsModelInfo } from './catalog.ts'
+import type { CodeArtsCatalog, CodeArtsModelInfo, NightDiscountNote } from './catalog.ts'
 import type { CodeArtsCreditSnapshot, CodeArtsCreditState } from './credits.ts'
 import type { CodeArtsQueueEntry } from './queue.ts'
 import type { UsageSnapshot, UsageTotals } from './usage.ts'
@@ -139,6 +139,8 @@ export interface CodeArtsModelChoice {
   ratio?: string
   /** 是否存在更低的时段倍率；只表示存在优惠，不代表当前生效。 */
   nightDiscount?: boolean
+  /** 峰谷时段/优惠说明（没有时界面退回通用提示）。 */
+  nightDiscountNote?: NightDiscountNote
   /** 支持图片输入（卡片据此挂「识图」Tag；纯文本模型缺省）。 */
   supportsImages?: boolean
   /**
@@ -176,7 +178,7 @@ export interface CodeArtsModelChoice {
 
 /** enabled-models 路由返回的 selection 文档（与 codebuddy 的 shape 对齐）。 */
 export interface CodeArtsModelSelection {
-  choices: { id: string; name: string; enabled: boolean; benefit?: boolean; blocked?: boolean; ratio?: string; nightDiscount?: boolean; supportsImages?: boolean; invokeCount?: number; contextWindow?: number; contextWindowDiscovered?: number; contextWindowOverride?: number; maxTokens?: number; maxTokensDiscovered?: number; maxTokensOverride?: number; error?: string }[]
+  choices: { id: string; name: string; enabled: boolean; benefit?: boolean; blocked?: boolean; ratio?: string; nightDiscount?: boolean; nightDiscountNote?: NightDiscountNote; supportsImages?: boolean; invokeCount?: number; contextWindow?: number; contextWindowDiscovered?: number; contextWindowOverride?: number; maxTokens?: number; maxTokensDiscovered?: number; maxTokensOverride?: number; error?: string }[]
   /** 已选子集是否小于全集（卡片据此显示不同提示）。 */
   restricted: boolean
   /** 是否可写（无 settings provider 时为 false，卡片只读）。 */
@@ -203,6 +205,7 @@ export function selectionOf(
     blocked: m.blocked,
     ratio: m.ratio,
     ...(m.benefit !== true && m.nightDiscount === true ? { nightDiscount: true } : {}),
+    ...(m.benefit !== true && m.nightDiscount === true && m.nightDiscountNote !== undefined ? { nightDiscountNote: m.nightDiscountNote } : {}),
     supportsImages: m.supportsImages,
     ...(m.invokeCount === undefined ? {} : { invokeCount: m.invokeCount }),
     contextWindow: m.contextWindow,
@@ -240,6 +243,7 @@ function choicesOf(deps: CodeArtsStatusRouteOptions): CodeArtsModelChoice[] {
       blocked: isBenefitBlocked(m.id),
       ...(ratio === undefined ? {} : { ratio }),
       ...(!benefit && m.nightDiscount === true ? { nightDiscount: true } : {}),
+      ...(!benefit && m.nightDiscount === true && m.nightDiscountNote !== undefined ? { nightDiscountNote: m.nightDiscountNote } : {}),
       ...(m.supportsImages === true ? { supportsImages: true } : {}),
       ...(invokeCount === undefined ? {} : { invokeCount }),
       ...(m.contextWindowKnown === true ? { contextWindow: m.contextWindow } : {}),
@@ -269,6 +273,7 @@ function modelBadgesOf(models: readonly CodeArtsModelInfo[]): CodeArtsWebModelBa
       name: m.name,
       ...(ratio === undefined ? {} : { ratio }),
       ...(!benefit && m.benefit !== true && m.nightDiscount === true ? { nightDiscount: true } : {}),
+      ...(!benefit && m.benefit !== true && m.nightDiscount === true && m.nightDiscountNote !== undefined ? { nightDiscountNote: m.nightDiscountNote } : {}),
     }
   })
 }
@@ -494,6 +499,8 @@ export interface CodeArtsWebModelBadge {
   ratio?: string
   /** 是否存在更低的时段倍率；福利模型不重复标记。 */
   nightDiscount?: boolean
+  /** 峰谷时段/优惠说明。 */
+  nightDiscountNote?: NightDiscountNote
   /**
    * 本周期已调用次数（26.12.200 `statistics/plugin/models` 的 invoke_count，
    * 按当前轮转账号对齐）。上游没给（-1 口径 / 接口失败）时缺省，不渲染 0。

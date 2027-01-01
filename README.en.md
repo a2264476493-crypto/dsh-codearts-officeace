@@ -20,12 +20,13 @@ models both offer (GLM, Pangu, Qwen, DeepSeek, …) are usable straight from the
 
 ## What’s new (v1.7.0)
 
-This update fixes “OfficeAce shows no models” and brings the recent CodeArts improvements to both CodeArts and OfficeAce.
+This update fixes “OfficeAce shows no models”, adds the new DeepSeek-V4.1-Flash-1214 model to switch to, and brings the recent CodeArts improvements to both CodeArts and OfficeAce.
 
 **What you will notice**
 
+- **New model DeepSeek-V4.1-Flash-1214**: now available in CodeArts (with the same off-peak leaf). Remember to switch to it in the composer model picker; if it is not listed, enable and save it on the CodeArts → Models tab first.
 - **OfficeAce models are back**: the OfficeAce settings page could stay at “0/0 models”; it now loads normally. If it is still empty after updating, click **Refresh models** — you do **not** need to sign in again.
-- **Time-based discounts at a glance**: both CodeArts and OfficeAce show the same small green leaf beside eligible models. It only means the model has an off-peak time-slot discount; it does **not** mean the discount is active right now. Hover for details.
+- **Time-based discounts at a glance**: both CodeArts and OfficeAce show the same small green leaf. Hover it to see the exact peak/off-peak time ranges and rates; the leaf only means an off-peak discount exists, **not** that it is active right now.
 - **Usage stays fresh**: when DSH, the CLI, or another instance share a ledger, the page catches up within about 15 seconds — no restart needed.
 - **Images and remote access are steadier**: when you send an image to a text-only model, a vision-capable model handles the current image and old images are cleaned up; behind a reverse proxy or remote address, status polling backs off on 403 instead of retrying continuously.
 

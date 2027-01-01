@@ -14,7 +14,12 @@ import { createOfficeAceAdapter } from './adapter.ts'
 import { partitionOfficeAceModels, toCatalogModels } from './catalog.ts'
 import { getOfficeAceCreditCache, claimOfficeAceAccount, type OfficeAceCreditCache } from './credits.ts'
 import { OFFICEACE_DISPLAY_NAME, OFFICEACE_PROVIDER, type OfficeAceAccount } from './protocol.ts'
-import { hasOfficeAceNightDiscount, officeAceEffectiveRate, type OfficeAceRateRule } from './rates.ts'
+import {
+  hasOfficeAceNightDiscount,
+  officeAceEffectiveRate,
+  officeAceNightDiscountNote,
+  type OfficeAceRateRule,
+} from './rates.ts'
 import { createOfficeAceShim, type OfficeAceShim } from './shim.ts'
 import { DEFAULT_OFFICEACE_MAX_CONCURRENT, OfficeAceConcurrencyLimiter } from './concurrency.ts'
 import {
@@ -175,6 +180,7 @@ export function buildOfficeAceCatalog(
     // 插件卡片内则通过 nightDiscount 字段画真正的绿色折扣 SVG。
     // 绿叶只依据官方 credit_cost_rules 判定，自定义估算倍率不冒领绿叶。
     const nightDiscount = hasOfficeAceNightDiscount(rules, officialBase)
+    const nightDiscountNote = nightDiscount ? officeAceNightDiscountNote(rules, officialBase) : undefined
     const labelBase = nightDiscount ? `${baseName} 🌿` : baseName
     const ctxOv = ctxOverrides[keyLower]
     const maxOv = maxOverrides[keyLower]
@@ -185,6 +191,7 @@ export function buildOfficeAceCatalog(
       name: ratioText !== undefined ? `${labelBase} · ${ratioText}` : labelBase,
       ...(ratioText === undefined ? {} : { ratio: ratioText }),
       ...(nightDiscount ? { nightDiscount: true } : {}),
+      ...(nightDiscountNote === undefined ? {} : { nightDiscountNote }),
       supportsImages,
       contextWindowKnown: true,
       ...(ctxOv !== undefined && ctxOv !== m.contextWindow ? { contextWindowDiscovered: m.contextWindow } : {}),

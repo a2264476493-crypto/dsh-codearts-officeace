@@ -33,6 +33,7 @@ import {
   mergeModelLists,
   type CodeArtsModelInfo,
   type CodeArtsModelUpstreamSource,
+  type NightDiscountNote,
 } from './catalog.ts'
 
 export const SNAP_HOST = 'https://snap-access.cn-north-4.myhuaweicloud.com'
@@ -1606,6 +1607,28 @@ export function hasOffPeakDiscount(record: Record<string, unknown>): boolean {
 }
 
 /**
+ * 峰谷时段说明：上游在 `time_slots.<slot>.notice.{zh_cn,en_us}` 里给了完整时段描述
+ * （例：每晚 21:00-次日 7:59，或每日 0-9 / 12-14 / 18-24 点 + 周末节假日）。
+ * 只读取展示文案，不落原始 `time_slots` 对象；没给说明时返回 undefined，界面退回通用提示。
+ */
+export function nightDiscountNoticeOf(record: Record<string, unknown>): NightDiscountNote | undefined {
+  const slots = asRecord(record.time_slots)
+  for (const slotId of ['off_peak', 'default']) {
+    const slot = asRecord(slots[slotId])
+    const notice = asRecord(slot.notice)
+    const zh = firstString(notice.zh_cn, notice.zh)
+    const en = firstString(notice.en_us, notice.en)
+    if (zh !== '' || en !== '') {
+      return {
+        ...(zh === '' ? {} : { zh }),
+        ...(en === '' ? {} : { en }),
+      }
+    }
+  }
+  return undefined
+}
+
+/**
  * 内置模型：`GET /v1/model/builtin`（`Agent-Type: PromptCenter`）。
  * 实测响应 `{ count, builtinModels: [{ model_id, model_name, model_desc,
  * enable, display_enabled, supports_images, ... }] }` —— 注意它**不带**
@@ -1626,6 +1649,7 @@ async function fetchBuiltinModels(
     if (id === '') continue
     const ratio = creditRatioOf(model)
     const nightDiscount = hasOffPeakDiscount(model)
+    const nightDiscountNote = nightDiscount ? nightDiscountNoticeOf(model) : undefined
     // 「上游真给了这个窗口」要在这里记下：后面 backfillParams 会把 0 补成参数表里的值，
     // 那时就分不出是上游给的还是我们兜的（issue #9 的遗留项）。
     const contextWindow = positive(model.context_window)
@@ -1638,6 +1662,7 @@ async function fetchBuiltinModels(
       supportsImages: model.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
       ...(nightDiscount ? { nightDiscount: true } : {}),
+      ...(nightDiscountNote === undefined ? {} : { nightDiscountNote }),
       upstream: model,
       upstreamSource: 'builtin',
     })
@@ -1669,6 +1694,7 @@ async function fetchBenefitModels(
     // 福利模型的上游 credit 照样记下（展示层强制 x0.00），别把原始事实丢掉。
     const ratio = creditRatioOf(model)
     const nightDiscount = hasOffPeakDiscount(model)
+    const nightDiscountNote = nightDiscount ? nightDiscountNoticeOf(model) : undefined
     const contextWindow = positive(model.context_window)
     out.push({
       id,
@@ -1679,6 +1705,7 @@ async function fetchBenefitModels(
       supportsImages: model.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
       ...(nightDiscount ? { nightDiscount: true } : {}),
+      ...(nightDiscountNote === undefined ? {} : { nightDiscountNote }),
       upstream: model,
       upstreamSource: 'benefit',
       benefit: true,
@@ -1748,6 +1775,9 @@ async function fetchAgentModels(
     // 实测 credit 挂在条目顶层；params 里也试一把，免得上游换位置就整列消失。
     const ratio = creditRatioOf(model) ?? creditRatioOf(params)
     const nightDiscount = hasOffPeakDiscount(model) || hasOffPeakDiscount(params)
+    const nightDiscountNote = nightDiscount
+      ? nightDiscountNoticeOf(model) ?? nightDiscountNoticeOf(params)
+      : undefined
     const contextWindow = positive(params.context_window)
     out.push({
       id,
@@ -1760,6 +1790,7 @@ async function fetchAgentModels(
       supportsImages: model.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
       ...(nightDiscount ? { nightDiscount: true } : {}),
+      ...(nightDiscountNote === undefined ? {} : { nightDiscountNote }),
       upstream: model,
       upstreamSource: 'agent',
     })
@@ -1830,6 +1861,9 @@ async function fetchThirdPartyModels(
     if (id === '') continue
     const ratio = creditRatioOf(item) ?? creditRatioOf(flat)
     const nightDiscount = hasOffPeakDiscount(item) || hasOffPeakDiscount(flat)
+    const nightDiscountNote = nightDiscount
+      ? nightDiscountNoticeOf(item) ?? nightDiscountNoticeOf(flat)
+      : undefined
     const contextWindow = positive(flat.context_window)
     out.push({
       id,
@@ -1840,6 +1874,7 @@ async function fetchThirdPartyModels(
       supportsImages: item.supports_images === true || flat.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
       ...(nightDiscount ? { nightDiscount: true } : {}),
+      ...(nightDiscountNote === undefined ? {} : { nightDiscountNote }),
       upstream: item,
       upstreamSource: 'thirdparty',
     })

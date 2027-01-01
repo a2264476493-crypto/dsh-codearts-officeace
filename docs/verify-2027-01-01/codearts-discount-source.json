@@ -1,0 +1,22 @@
+{
+  "source": "live CodeArts fetchModels (time_slots.<slot>.notice)",
+  "capturedAt": "2027-01-01T13:28:21.852Z",
+  "models": [
+    {
+      "id": "deepseek-v4.1-flash-1017",
+      "ratio": "0.18x",
+      "nightDiscountNote": {
+        "zh": "错峰时段折扣优惠，积分消耗速度从0.18x降至0.12x（每晚21:00-次日7:59）",
+        "en": "Off-peak period discount: credit consumption rate reduced from 0.18x to 0.12x (every night from 21:00 to 07:59 next day)"
+      }
+    },
+    {
+      "id": "deepseek-v4.1-flash-1214",
+      "ratio": "0.18x",
+      "nightDiscountNote": {
+        "zh": "闲时积分5折：每日0-9点、12-14点、18-24点，周末及法定节假日全天（0.18x→0.09x）",
+        "en": "Off-peak 50% discount: 00:00-09:00 / 12:00-14:00 / 18:00-24:00 daily, plus weekends and public holidays."
+      }
+    }
+  ]
+}

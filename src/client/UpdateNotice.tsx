@@ -92,6 +92,7 @@ export function UpdateNotesButton({ t }: { t: Translate }): ReactElement {
 }
 
 const HIGHLIGHT_KEYS = [
+  'updateNoticeItemModel1214',
   'updateNoticeItemModels',
   'updateNoticeItemLeaf',
   'updateNoticeItemUsage',

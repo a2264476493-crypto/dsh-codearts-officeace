@@ -260,6 +260,7 @@ export interface CodeArtsSettingsKey {
   updateNoticeDismiss: string
   updateNoticeIntro: string
   updateNoticeHighlights: string
+  updateNoticeItemModel1214: string
   updateNoticeItemModels: string
   updateNoticeItemLeaf: string
   updateNoticeItemUsage: string
@@ -625,14 +626,15 @@ export const zh: CodeArtsSettingsKey = {
   updateNoticeOpen: '更新说明',
   updateNoticeLabel: '本版更新说明',
   updateNoticeBadge: 'NEW',
-  updateNoticeSummary: '已更新到 v{version}：果办模型列表已恢复，绿叶优惠标和用量刷新也已对齐。',
+  updateNoticeSummary: '已更新到 v{version}：果办模型恢复，记得切到新增的 DeepSeek-V4.1-Flash-1214；绿叶标与用量刷新也已对齐。',
   updateNoticeDetails: '查看详情',
   updateNoticeCollapse: '收起详情',
   updateNoticeDismiss: '知道了',
-  updateNoticeIntro: '这次更新修好了「果办渠道不显示模型」，并把码道近期的一批改进同步到码道与果办两边。',
+  updateNoticeIntro: '这次更新修好了「果办渠道不显示模型」，新增了可切换的 DeepSeek-V4.1-Flash-1214，并把码道近期的一批改进同步到码道与果办两边。',
   updateNoticeHighlights: '更新后最明显的变化',
+  updateNoticeItemModel1214: '新增模型：码道新增 DeepSeek-V4.1-Flash-1214（同样带分时优惠绿叶），记得在输入框的模型选择器里切到它；若列表里没看到，先到「码道 · 模型」页勾选并保存。',
   updateNoticeItemModels: '果办模型回来了：之前果办设置页可能一直显示「可选模型 0/0」，现在模型列表会正常加载。若更新后仍为空，点「刷新模型列表」即可，不需要重新登录。',
-  updateNoticeItemLeaf: '分时优惠一眼可见：码道和果办模型旁都会显示同样的绿色小叶子。它只表示该模型存在分时段优惠，不代表现在正在打折，鼠标悬停可看说明。',
+  updateNoticeItemLeaf: '分时优惠一眼可见：码道和果办模型旁都会显示同样的绿色小叶子。鼠标悬停会显示具体峰谷时段区间与对应倍率；绿叶只表示存在分时优惠，不代表现在正在打折。',
   updateNoticeItemUsage: '用量数字更及时：同时开着 DSH、命令行或其他实例时，页面上的用量会在约 15 秒内跟上，不必重启才能看到最新数字。',
   updateNoticeItemVision: '发图、远程访问更稳：给只支持文字的模型发图时，会自动改用支持识图的模型处理当前图片，历史图片自动清理；通过反向代理或远程地址访问时，状态刷新遇到 403 会自动降频重试，不再持续刷错。',
   updateNoticeAdvanced: '登录与高级选项',
@@ -995,14 +997,15 @@ export const en: CodeArtsSettingsKey = {
   updateNoticeOpen: "What's new",
   updateNoticeLabel: "What's new in this release",
   updateNoticeBadge: 'NEW',
-  updateNoticeSummary: 'Updated to v{version}: OfficeAce models are back, with aligned discount leaves and fresher usage.',
+  updateNoticeSummary: 'Updated to v{version}: OfficeAce models are back — switch to the new DeepSeek-V4.1-Flash-1214; discount leaves and usage are aligned too.',
   updateNoticeDetails: 'Details',
   updateNoticeCollapse: 'Hide details',
   updateNoticeDismiss: 'Got it',
-  updateNoticeIntro: 'This update fixes “OfficeAce shows no models” and brings the recent CodeArts improvements to both CodeArts and OfficeAce.',
+  updateNoticeIntro: 'This update fixes “OfficeAce shows no models”, adds the new DeepSeek-V4.1-Flash-1214 model to switch to, and brings the recent CodeArts improvements to both CodeArts and OfficeAce.',
   updateNoticeHighlights: 'What you will notice',
+  updateNoticeItemModel1214: 'New model: CodeArts adds DeepSeek-V4.1-Flash-1214 (with the same off-peak leaf). Remember to switch to it in the composer model picker; if it is not listed, enable and save it on the CodeArts → Models tab first.',
   updateNoticeItemModels: 'OfficeAce models are back: the OfficeAce settings page could stay at “0/0 models”; it now loads normally. If it is still empty after updating, click “Refresh models” — you do not need to sign in again.',
-  updateNoticeItemLeaf: 'Time-based discounts at a glance: both CodeArts and OfficeAce show the same small green leaf beside eligible models. It only means the model has an off-peak time-slot discount; it does not mean the discount is active right now. Hover for details.',
+  updateNoticeItemLeaf: 'Time-based discounts at a glance: both CodeArts and OfficeAce show the same small green leaf. Hover it to see the exact peak/off-peak time ranges and rates; the leaf only means an off-peak discount exists, not that it is active right now.',
   updateNoticeItemUsage: 'Usage stays fresh: when DSH, the CLI, or another instance share a ledger, the page catches up within about 15 seconds — no restart needed.',
   updateNoticeItemVision: 'Images and remote access are steadier: when you send an image to a text-only model, a vision-capable model handles the current image and old images are cleaned up; behind a reverse proxy or remote address, status polling backs off on 403 instead of retrying continuously.',
   updateNoticeAdvanced: 'Sign-in and advanced options',

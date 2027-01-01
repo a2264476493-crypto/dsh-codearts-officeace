@@ -27,6 +27,15 @@ export interface CodeArtsModelThinking {
   default?: string
 }
 
+/**
+ * 分时优惠说明（中/英）：上游 `time_slots.<slot>.notice` 原样下发的峰谷时段描述，
+ * 用于绿叶标悬浮提示；旧数据或果办根据 `credit_cost_rules` 合成的同类说明。
+ */
+export interface NightDiscountNote {
+  zh?: string
+  en?: string
+}
+
 export interface CodeArtsModelInfo {
   id: string
   name: string
@@ -73,6 +82,8 @@ export interface CodeArtsModelInfo {
   ratio?: string
   /** 是否存在比 `default` 严格更低的时段倍率；只表示存在优惠，不代表当前生效。 */
   nightDiscount?: boolean
+  /** 峰谷时段/优惠说明（none 表示缺省，由界面退回通用提示）。 */
+  nightDiscountNote?: NightDiscountNote
   /**
    * 该模型走限时福利（免费套餐）路由。
    *
@@ -179,6 +190,8 @@ export function catalogSignature(models: readonly CodeArtsModelInfo[]): string {
     model.supportsImages,
     model.ratio ?? '',
     model.nightDiscount === true,
+    model.nightDiscountNote?.zh ?? '',
+    model.nightDiscountNote?.en ?? '',
     model.benefit === true,
     model.thinking?.strengths.join(',') ?? '',
     model.thinking?.default ?? '',
@@ -373,6 +386,7 @@ function richerModel(current: CodeArtsModelInfo, next: CodeArtsModelInfo): CodeA
   const keep = richerThan(next, current) ? next : current
   const drop = keep === next ? current : next
   const ratio = keep.ratio ?? drop.ratio
+  const nightDiscountNote = keep.nightDiscountNote ?? drop.nightDiscountNote
   const thinking = keep.thinking ?? drop.thinking
   const upstream = keep.upstream ?? drop.upstream
   const upstreamSource = keep.upstream !== undefined ? keep.upstreamSource : drop.upstreamSource
@@ -387,6 +401,7 @@ function richerModel(current: CodeArtsModelInfo, next: CodeArtsModelInfo): CodeA
     supportsImages: keep.supportsImages || drop.supportsImages,
     ...(ratio === undefined ? {} : { ratio }),
     ...(keep.nightDiscount === true || drop.nightDiscount === true ? { nightDiscount: true } : {}),
+    ...(nightDiscountNote === undefined ? {} : { nightDiscountNote }),
     ...(thinking === undefined ? {} : { thinking }),
     ...(upstream === undefined ? {} : { upstream }),
     ...(upstreamSource === undefined ? {} : { upstreamSource }),
@@ -558,6 +573,7 @@ export function backfillParams(
       // 倍率只来自发现：参数表里的占位条目没有 ratio，绝不能拿它当兜底。
       ...(current.ratio === undefined ? {} : { ratio: current.ratio }),
       ...(current.nightDiscount === true ? { nightDiscount: true } : {}),
+      ...(current.nightDiscountNote === undefined ? {} : { nightDiscountNote: current.nightDiscountNote }),
       ...(current.thinking === undefined ? {} : { thinking: current.thinking }),
       ...(current.upstream === undefined ? {} : { upstream: current.upstream }),
       ...(current.upstreamSource === undefined ? {} : { upstreamSource: current.upstreamSource }),

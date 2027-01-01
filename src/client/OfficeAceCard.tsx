@@ -31,6 +31,7 @@ import {
   claimMessagesOf,
   formatClock,
   formatStored,
+  localizedNightDiscountNote,
   outputDisplayText,
 } from './CardShared.tsx'
 import type { CardTab, ClaimResponse, ModelChoice, ModelSelectionDoc, ModelTestResult, Translate } from './CardShared.tsx'
@@ -154,6 +155,7 @@ interface ExtraModelChoice {
   name: string
   ratio?: string
   nightDiscount?: boolean
+  nightDiscountNote?: { zh?: string; en?: string }
   contextWindow: number
   contextWindowDiscovered?: number
   contextWindowOverride?: number
@@ -1812,10 +1814,15 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
                                     {c.officialRatio && c.ratio !== undefined ? (
                                       <span
                                         className={styles.modelMeta}
-                                        title={c.nightDiscount === true ? t('modelOffPeakDiscount') : undefined}
+                                        title={c.nightDiscount === true
+                                          ? localizedNightDiscountNote(c.nightDiscountNote, t) ?? t('modelOffPeakDiscount')
+                                          : undefined}
                                       >
                                         {c.nightDiscount === true && (
-                                          <NightDiscountBadge label={t('modelOffPeakDiscount')} hasText />
+                                          <NightDiscountBadge
+                                            label={localizedNightDiscountNote(c.nightDiscountNote, t) ?? t('modelOffPeakDiscount')}
+                                            hasText
+                                          />
                                         )}
                                         {c.ratio}
                                       </span>

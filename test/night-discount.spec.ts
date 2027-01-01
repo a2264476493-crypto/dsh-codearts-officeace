@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ModelChoiceMeta } from '../src/client/CodeArtsPluginCard.tsx'
-import { NightDiscountBadge } from '../src/client/CardShared.tsx'
-import { hasOffPeakDiscount } from '../src/upstream.ts'
+import { NightDiscountBadge, localizedNightDiscountNote } from '../src/client/CardShared.tsx'
+import { hasOffPeakDiscount, nightDiscountNoticeOf } from '../src/upstream.ts'
 import { selectionOf } from '../src/web-status.ts'
 
 const rec = (credits: unknown): Record<string, unknown> => ({ credit: credits })
@@ -55,6 +55,23 @@ describe('hasOffPeakDiscount', () => {
     expect(hasOffPeakDiscount(rec('nope'))).toBe(false)
     expect(hasOffPeakDiscount(rec([{ time_slot_id: 'default', ratio_display: 'oops' }]))).toBe(false)
   })
+
+  it('extracts the upstream peak/off-peak time notice in both languages', () => {
+    expect(nightDiscountNoticeOf({
+      time_slots: {
+        off_peak: {
+          notice: {
+            zh_cn: '错峰时段折扣优惠（每晚21:00-次日7:59）',
+            en_us: 'Off-peak period discount (21:00 to 07:59 next day)',
+          },
+        },
+      },
+    })).toEqual({
+      zh: '错峰时段折扣优惠（每晚21:00-次日7:59）',
+      en: 'Off-peak period discount (21:00 to 07:59 next day)',
+    })
+    expect(nightDiscountNoticeOf({ time_slots: {} })).toBeUndefined()
+  })
 })
 
 describe('model discount rendering', () => {
@@ -87,5 +104,19 @@ describe('model discount rendering', () => {
       { id: 'GLM-5.2', name: 'GLM-5.2 · x0.18', ratio: 'x0.18', nightDiscount: true },
     ], undefined, true)
     expect(render(selection.choices[0]!)).toContain('存在分时段优惠')
+  })
+
+  it('uses the upstream peak/off-peak time range as the leaf tooltip when available', () => {
+    const note = {
+      zh: '闲时积分5折：每日0-9点、12-14点、18-24点，周末及法定节假日全天（0.18x→0.09x）',
+      en: 'Off-peak 50% discount: 00:00-09:00 / 12:00-14:00 / 18:00-24:00 daily, plus weekends and public holidays.',
+    }
+    const markup = render({ ratio: 'x0.18', nightDiscount: true, nightDiscountNote: note })
+    expect(markup).toContain('闲时积分5折')
+    expect(markup).toContain('0-9点')
+    const tZh = (key: string): string => key === 'modelOffPeakDiscount' ? '存在分时段优惠（不代表当前生效）' : key
+    const tEn = (key: string): string => key === 'modelOffPeakDiscount' ? 'Off-peak discount available (not necessarily active now)' : key
+    expect(localizedNightDiscountNote(note, tZh)).toContain('每日0-9点')
+    expect(localizedNightDiscountNote(note, tEn)).toContain('00:00-09:00')
   })
 })

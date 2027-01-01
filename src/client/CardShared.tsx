@@ -10,7 +10,7 @@
 import { useState } from 'react'
 import { Button, Checkbox, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { CodeArtsCreditSnapshot, CodeArtsWebUsage, CodeArtsWelfareState } from '../web-status.ts'
-import { stripModelSuffixes } from '../catalog.ts'
+import { stripModelSuffixes, type NightDiscountNote } from '../catalog.ts'
 import { latencyP95Label } from './latency-label.ts'
 import styles from './CodeArtsPluginCard.module.css'
 
@@ -25,6 +25,7 @@ export interface ModelChoice {
   blocked?: boolean
   ratio?: string
   nightDiscount?: boolean
+  nightDiscountNote?: NightDiscountNote
   supportsImages?: boolean
   invokeCount?: number
   error?: string
@@ -96,6 +97,14 @@ export function NightDiscountBadge({ label, hasText = false }: { label?: string;
       </svg>
     </span>
   )
+}
+
+/** 绿叶悬浮说明：优先用上游给的峰谷时段文案；英文/中文跟随当前插件 locale。 */
+export function localizedNightDiscountNote(note: NightDiscountNote | undefined, t: Translate): string | undefined {
+  if (note === undefined) return undefined
+  const uiIsEnglish = !/[\u4e00-\u9fff]/.test(t('modelOffPeakDiscount'))
+  const text = uiIsEnglish ? note.en ?? note.zh : note.zh ?? note.en
+  return text !== undefined && text.trim() !== '' ? text.trim() : undefined
 }
 
 export function formatTokens(value: number): string {
@@ -654,6 +663,9 @@ export function ModelChoiceRow(props: ModelChoiceRowProps): React.ReactElement {
     onOutputDraft, onOutputCommit, onTest, t,
   } = props
   const label = modelName(choice)
+  const discount = choice.benefit !== true && choice.nightDiscount === true
+  const discountLabel = discount ? localizedNightDiscountNote(choice.nightDiscountNote, t) ?? t('modelOffPeakDiscount') : undefined
+  const hasMetaText = choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined
   return (
     <div className={[styles.choiceRow, windowOpen ? styles.choiceRowOpen : ''].filter(Boolean).join(' ')}>
       <Checkbox
@@ -693,15 +705,15 @@ export function ModelChoiceRow(props: ModelChoiceRowProps): React.ReactElement {
             <Tag tone="warning">{t('modelError')}</Tag>
           </span>
         )}
-        {(choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined || (choice.benefit !== true && choice.nightDiscount === true)) && (
+        {(hasMetaText || discount) && (
           <span
             className={styles.modelMeta}
-            title={choice.benefit !== true && choice.nightDiscount === true ? t('modelOffPeakDiscount') : undefined}
+            title={discountLabel}
           >
-            {choice.benefit !== true && choice.nightDiscount === true && (
+            {discount && (
               <NightDiscountBadge
-                label={t('modelOffPeakDiscount')}
-                hasText={choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined}
+                label={discountLabel}
+                hasText={hasMetaText}
               />
             )}
             {[

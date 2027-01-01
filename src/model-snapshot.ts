@@ -76,6 +76,16 @@ function asModel(value: unknown): CodeArtsModelInfo | null {
         ...(typeof thinkingRecord?.default === 'string' ? { default: thinkingRecord.default } : {}),
       }
     : undefined
+  const noteRaw = typeof record.nightDiscountNote === 'object' && record.nightDiscountNote !== null
+    ? record.nightDiscountNote as Record<string, unknown>
+    : undefined
+  const nightDiscountNote = noteRaw !== undefined
+    && (typeof noteRaw.zh === 'string' || typeof noteRaw.en === 'string')
+    ? {
+        ...(typeof noteRaw.zh === 'string' ? { zh: noteRaw.zh } : {}),
+        ...(typeof noteRaw.en === 'string' ? { en: noteRaw.en } : {}),
+      }
+    : undefined
   return {
     id,
     name,
@@ -88,6 +98,7 @@ function asModel(value: unknown): CodeArtsModelInfo | null {
     ...(thinking === undefined ? {} : { thinking }),
     ...(typeof record.ratio === 'string' ? { ratio: record.ratio } : {}),
     ...(record.nightDiscount === true ? { nightDiscount: true } : {}),
+    ...(nightDiscountNote === undefined ? {} : { nightDiscountNote }),
     ...(record.benefit === true ? { benefit: true } : {}),
   }
 }
