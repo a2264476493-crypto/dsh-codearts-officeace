@@ -82,25 +82,19 @@ export function modelName(choice: ModelChoice): string {
   return stripModelSuffixes(choice.name)
 }
 
-/** 夜间/分时折扣小标：官方绿色 rgb(92,179,0) 的折扣签造型（自绘简化 SVG，仅 nightDiscount 型号渲染）。 */
-export function NightDiscountBadge(): React.ReactElement {
+/** 上游 1.4.30 同款绿叶：11×11 实心叶，官方绿色 rgb(92,179,0)，仅表示存在分时段优惠。 */
+export function NightDiscountBadge({ label, hasText = false }: { label?: string; hasText?: boolean }): React.ReactElement {
   return (
-    <svg
-      width="13"
-      height="13"
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      style={{ marginRight: 4, verticalAlign: '-2px', flexShrink: 0 }}
+    <span
+      role="img"
+      title={label}
+      aria-label={label}
+      style={{ display: 'inline-flex', alignItems: 'center', marginRight: hasText ? 4 : 0, flexShrink: 0 }}
     >
-      <path
-        d="M2.2 7.1V2.8c0-.33.27-.6.6-.6h4.3c.27 0 .53.11.72.3l5.7 5.7c.33.33.33.87 0 1.2l-4.3 4.3c-.33.33-.87.33-1.2 0l-5.7-5.7c-.19-.19-.3-.45-.3-.72Z"
-        stroke="#5CB300"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <circle cx="5.5" cy="5.5" r="1.2" fill="#5CB300" />
-    </svg>
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="rgb(92,179,0)" aria-hidden="true">
+        <path d="M4 20C6 9 13 3 21 3c-1 9-6 15-17 17Z" />
+      </svg>
+    </span>
   )
 }
 
@@ -699,12 +693,17 @@ export function ModelChoiceRow(props: ModelChoiceRowProps): React.ReactElement {
             <Tag tone="warning">{t('modelError')}</Tag>
           </span>
         )}
-        {(choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined || choice.nightDiscount === true) && (
+        {(choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined || (choice.benefit !== true && choice.nightDiscount === true)) && (
           <span
             className={styles.modelMeta}
-            title={choice.nightDiscount === true ? '夜间优惠（该型号有分时段折扣）' : undefined}
+            title={choice.benefit !== true && choice.nightDiscount === true ? t('modelOffPeakDiscount') : undefined}
           >
-            {choice.nightDiscount === true && <NightDiscountBadge />}
+            {choice.benefit !== true && choice.nightDiscount === true && (
+              <NightDiscountBadge
+                label={t('modelOffPeakDiscount')}
+                hasText={choice.ratio !== undefined || choice.supportsImages === true || choice.invokeCount !== undefined}
+              />
+            )}
             {[
               choice.ratio,
               choice.supportsImages === true ? t('modelImages') : undefined,

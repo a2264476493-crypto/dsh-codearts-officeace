@@ -119,17 +119,29 @@ export function officeAceEffectiveRate(
 }
 
 /**
- * 是否存在夜间/分时段折扣（对齐官方客户端 `rf` 里的 `hasNightDiscount`）：
- * 分时规则至少 2 条、且最低系数严格小于最高系数（能找到夜间最低档规则）。
- * 与当前时刻无关，因此该标记与官方一样全天显示。
+ * 是否存在分时段折扣（与码道上游 1.4.30 `hasOffPeakDiscount` 同口径）：
+ * 存在任一分时段系数严格低于基准档（顶层 `cost_coefficient`；未传时回退 always 规则）。
+ * 只判断优惠是否存在，与当前时刻无关，也不代表当前生效。
+ *
+ * 老调用方只传规则、没有基准倍率时，保留旧兜底：两条以上分时规则且最低 < 最高。
  */
-export function hasOfficeAceNightDiscount(rules: readonly OfficeAceRateRule[] | undefined): boolean {
+export function hasOfficeAceNightDiscount(
+  rules: readonly OfficeAceRateRule[] | undefined,
+  baseRate?: number,
+): boolean {
   if (!Array.isArray(rules)) return false
-  const values = rules
+  const timeValues = rules
     .filter((rule) => rule.conditionType === 'time')
     .map((rule) => Number(rule.creditCostCoefficient))
     .filter((n) => Number.isFinite(n))
-  if (values.length < 2) return false
-  return Math.min(...values) < Math.max(...values)
+  if (timeValues.length === 0) return false
+  const alwaysBase = rules
+    .filter((rule) => rule.conditionType === 'always')
+    .map((rule) => Number(rule.creditCostCoefficient))
+    .find((n) => Number.isFinite(n))
+  const base = typeof baseRate === 'number' && Number.isFinite(baseRate)
+    ? baseRate
+    : alwaysBase ?? (timeValues.length >= 2 ? Math.max(...timeValues) : undefined)
+  if (base === undefined) return false
+  return timeValues.some((value) => value < base)
 }
-

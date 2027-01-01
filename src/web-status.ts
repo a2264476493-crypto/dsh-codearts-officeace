@@ -3,8 +3,9 @@
  *
  * Minimal surface vs dsh-codebuddy-cli. The browser half calls these to read
  * sign-in state / model list / the account list / local usage / credits, to add
- * or remove accounts, and to claim the daily check-in credits. The route
- * answers loopback browser requests only and never returns token material.
+ * or remove accounts, and to claim the daily check-in credits. Host admission
+ * checks trusted Host/Origin and authentication before these handlers run;
+ * the route never returns token material.
  *
  * @module dsh-codearts/web-status
  */
@@ -23,7 +24,6 @@ import { CODEARTS_VERSION } from './version.ts'
 // 卡片只认 web-status 这一份状态契约，所以契约里用到的积分类型要跟着转出去 ——
 // 否则 client 侧只能越过本模块去直引 credits.ts。
 export type { CodeArtsCreditSnapshot, CodeArtsCreditState } from './credits.ts'
-import { hostIsTrusted, originIsTrusted } from './loopback.ts'
 import { probePiAiCompat } from './pi-ai-compat.ts'
 import {
   chatStream,
@@ -57,6 +57,9 @@ import { startLogin, type LoginSession, type OAuthToken } from './oauth.ts'
 export type { CodeArtsWelfareState } from './upstream.ts'
 import type { CodeArtsAutoClaimRecord } from './autoclaim.ts'
 export type { CodeArtsAutoClaimRecord } from './autoclaim.ts'
+import { DEFAULT_DOCK_FLAGS, type CodeArtsDockFlags } from './dock-flags.ts'
+export { DEFAULT_DOCK_FLAGS }
+export type { CodeArtsDockFlags }
 
 /** 登录后问身份的超时：它是「顺手做对」，不能拖住登录落库。 */
 const IDENTITY_TIMEOUT_MS = 8_000
@@ -199,6 +202,7 @@ export function selectionOf(
     benefit: m.benefit,
     blocked: m.blocked,
     ratio: m.ratio,
+    ...(m.benefit !== true && m.nightDiscount === true ? { nightDiscount: true } : {}),
     supportsImages: m.supportsImages,
     ...(m.invokeCount === undefined ? {} : { invokeCount: m.invokeCount }),
     contextWindow: m.contextWindow,
@@ -235,6 +239,7 @@ function choicesOf(deps: CodeArtsStatusRouteOptions): CodeArtsModelChoice[] {
       benefit,
       blocked: isBenefitBlocked(m.id),
       ...(ratio === undefined ? {} : { ratio }),
+      ...(!benefit && m.nightDiscount === true ? { nightDiscount: true } : {}),
       ...(m.supportsImages === true ? { supportsImages: true } : {}),
       ...(invokeCount === undefined ? {} : { invokeCount }),
       ...(m.contextWindowKnown === true ? { contextWindow: m.contextWindow } : {}),
@@ -257,8 +262,14 @@ function choicesOf(deps: CodeArtsStatusRouteOptions): CodeArtsModelChoice[] {
  */
 function modelBadgesOf(models: readonly CodeArtsModelInfo[]): CodeArtsWebModelBadge[] {
   return models.map(m => {
-    const ratio = creditRatioLabel(m.ratio, isBenefitModel(m.id))
-    return { id: m.id, name: m.name, ...(ratio === undefined ? {} : { ratio }) }
+    const benefit = isBenefitModel(m.id)
+    const ratio = creditRatioLabel(m.ratio, benefit)
+    return {
+      id: m.id,
+      name: m.name,
+      ...(ratio === undefined ? {} : { ratio }),
+      ...(!benefit && m.benefit !== true && m.nightDiscount === true ? { nightDiscount: true } : {}),
+    }
   })
 }
 
@@ -294,53 +305,6 @@ export interface CodeArtsAccountCredits {
 }
 
 /**
- * 对话底部那一行的显隐开关，外加侧边栏入口。
- *
- * 两个字段各管一件事：积分数字是常驻的，排队提示只在等开流时出现。分成两个开关
- * 是因为「不想常驻一个数字」和「别告诉我为什么在等」是两种完全不同的诉求。
- * `sidebar` 是第三件事：要不要在 DSH 侧边栏占一格（点开是整页版卡片）。
- */
-export interface CodeArtsDockFlags {
-  /** 剩余积分那一行。 */
-  credits: boolean
-  /** 上游排队位置提示（属于「Model 及其右侧」那一段，与 modelDetail 同进同退）。 */
-  queue: boolean
-  /** DSH 侧边栏里的 CodeArts 入口。 */
-  sidebar: boolean
-  /**
-   * 设置左侧导航里的 CodeArts 入口（点开即整页版卡片）。
-   *
-   * 缺省 **显示**：用户找插件的第一反应是「设置里从左列找」，只挂在「内置插件 →
-   * 详情页」里等于默认找不到（issue #7）。这一格与侧边栏那格不同 —— 设置导航本来就是
-   * 给各个插件分组的，多一项不会挤到主界面。
-   */
-  settingsEntry: boolean
-  /**
-   * 「Model 及其右侧」（模型名、倍率、排队）。
-   *
-   * 只控制这一段：`Provider CodeArts` 是插件的身份标识，**常驻显示**，不受任何开关
-   * 控制（用户点名要求）。关掉之后整行长这样：`积分 24,091 · Provider CodeArts`。
-   */
-  modelDetail: boolean
-  /** 后台自动领取每日签到积分。缺省关：别默认替用户改动账号余额状态。 */
-  autoClaim: boolean
-  /**
-   * 常驻凭证守护进程（在 DSH 之外续 refresh_token）。
-   *
-   * 缺省关：它会在系统里留一个后台进程，必须由用户主动打开。打开后 `/status` 的
-   * `keeper` 字段会带上 pid 与最近一轮结果；进程被 kill 掉时这里会自动翻回 false。
-   */
-  keepAliveDaemon: boolean
-  /**
-   * 「排队时一直等到轮到」（issue #10）。
-   *
-   * 缺省关：打开后上游回排队拒绝时会提前开流保活并等最长 15 分钟，界面在等待期间
-   * 就已经进入「回复中」—— 这是知情后主动选择的行为，不能默认替用户打开。
-   */
-  queueWait: boolean
-}
-
-/**
  * 守护进程在卡片上的样子。
  *
  * 只放能给人看的东西：pid、启动时刻、心跳、上一轮续期结果。**绝不含任何 token**。
@@ -367,22 +331,6 @@ export interface CodeArtsKeeperView {
   error?: string
   /** 守护进程自己的日志路径，出问题让用户能找过去。 */
   logPath?: string
-}
-
-/**
- * 开关的默认值：没有 settings provider（或老配置没这两个键）时保持原有行为 ——
- * 底部两行都显示；侧边栏相反，缺省不开（那一格是所有插件共用的全局座位）。
- * `modelDetail` 缺省开（保持老版本的样子），`autoClaim` 缺省关。
- */
-export const DEFAULT_DOCK_FLAGS: CodeArtsDockFlags = {
-  credits: true,
-  queue: true,
-  sidebar: false,
-  settingsEntry: true,
-  modelDetail: true,
-  autoClaim: false,
-  keepAliveDaemon: false,
-  queueWait: false,
 }
 
 /**
@@ -514,6 +462,8 @@ export interface CodeArtsWebModelBadge {
    * 需要把这两件事分开拿，所以这里单列一个字段而不是让客户端去拆名字。
    */
   ratio?: string
+  /** 存在分时段优惠（不代表当前生效）；福利模型不重复标记。 */
+  nightDiscount?: boolean
   /**
    * 本周期已调用次数（26.12.200 `statistics/plugin/models` 的 invoke_count，
    * 按当前轮转账号对齐）。上游没给（-1 口径 / 接口失败）时缺省，不渲染 0。
@@ -665,13 +615,6 @@ function json(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body)
   res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) })
   res.end(payload)
-}
-
-function loopbackRequest(req: IncomingMessage): boolean {
-  // DSH webserver 绑局域网 IP 时浏览器只能拿这个 IP 当 Host（issue #25）：
-  // 除回环外，也信任请求实际落到的本机地址。
-  const localAddress = req.socket?.localAddress
-  return hostIsTrusted(req.headers.host, localAddress) && originIsTrusted(req.headers.origin, localAddress)
 }
 
 function safeMessage(error: unknown): string {
@@ -1066,10 +1009,6 @@ function statusHandler(deps: CodeArtsStatusRouteOptions) {
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     try {
       const url = new URL(req.url ?? '', 'http://localhost')
       const force = url.searchParams.get('force') === '1'
@@ -1170,10 +1109,6 @@ function doctorHandler(deps: CodeArtsStatusRouteOptions) {
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     try {
       json(res, 200, await doctorReport(deps))
     } catch (error: unknown) {
@@ -1189,10 +1124,6 @@ function doctorHandler(deps: CodeArtsStatusRouteOptions) {
  */
 function dockHandler(deps: CodeArtsStatusRouteOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     const current = deps.dock?.() ?? DEFAULT_DOCK_FLAGS
     if (req.method === 'GET') {
       json(res, 200, { dock: current, writable: deps.setDock !== undefined })
@@ -1253,10 +1184,6 @@ function dockHandler(deps: CodeArtsStatusRouteOptions) {
  */
 function keeperStopHandler(deps: CodeArtsStatusRouteOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     if (req.method !== 'POST') {
       json(res, 405, { error: 'method not allowed' })
       return
@@ -1292,10 +1219,6 @@ function modelsHandler(deps: CodeArtsStatusRouteOptions) {
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     const offered = filterEnabledModels(deps.models(), deps.enabledModels?.())
     json(res, 200, { models: modelBadgesOf(offered) })
   }
@@ -1308,10 +1231,6 @@ function modelsHandler(deps: CodeArtsStatusRouteOptions) {
  */
 function modelsSelectionHandler(deps: CodeArtsStatusRouteOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     if (req.method === 'GET') {
       const all = choicesOf(deps)
       const writable = deps.setEnabledModels !== undefined
@@ -1362,10 +1281,6 @@ function contextWindowHandler(deps: CodeArtsStatusRouteOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'POST') {
       json(res, 405, { error: 'method not allowed' })
-      return
-    }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
       return
     }
     if (deps.setContextWindowOverride === undefined) {
@@ -1419,10 +1334,6 @@ function maxTokensHandler(deps: CodeArtsStatusRouteOptions) {
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     if (deps.setMaxTokensOverride === undefined) {
       json(res, 403, { error: 'max-tokens-not-writable' })
       return
@@ -1472,10 +1383,6 @@ function concurrencyHandler(deps: CodeArtsStatusRouteOptions) {
   const snapshot = (): { default: number; caps: Record<string, number> } =>
     deps.concurrency?.() ?? { default: DEFAULT_MAX_CONCURRENT, caps: {} }
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     if (req.method === 'GET') {
       const current = snapshot()
       json(res, 200, { default: current.default, caps: current.caps, writable: deps.setAccountConcurrency !== undefined })
@@ -1532,10 +1439,6 @@ function tokenPostHandler(deps: CodeArtsStatusRouteOptions) {
     // A state-changing route that writes a credential: gate on Host *and*
     // Origin like every other mutating route. Host alone would let a
     // DNS-rebinding page (attacker origin, loopback Host) store a token.
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     const type = req.headers['content-type']
     if (typeof type !== 'string' || !type.trim().toLowerCase().startsWith('application/json')) {
       json(res, 415, { error: 'content-type must be application/json' })
@@ -1566,10 +1469,6 @@ function tokenDeleteHandler(deps: CodeArtsStatusRouteOptions) {
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     try {
       await deps.store.clear()
       json(res, 200, await buildStatus(deps))
@@ -1590,10 +1489,6 @@ function accountsHandler(deps: CodeArtsStatusRouteOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'DELETE' && req.method !== 'POST') {
       json(res, 405, { error: 'method not allowed' })
-      return
-    }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
       return
     }
     const url = new URL(req.url ?? '', 'http://localhost')
@@ -1657,10 +1552,6 @@ function claimHandler(deps: CodeArtsStatusRouteOptions) {
       return
     }
     // 与其他 mutating route 一致：挡 DNS-rebinding。
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     let accountId: string | undefined
     const type = req.headers['content-type']
     if (typeof type === 'string' && type.trim().toLowerCase().startsWith('application/json')) {
@@ -1697,10 +1588,6 @@ function refreshModelsHandler(deps: CodeArtsStatusRouteOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'POST') {
       json(res, 405, { error: 'method not allowed' })
-      return
-    }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
       return
     }
     if (deps.refreshModels === undefined) {
@@ -1795,10 +1682,6 @@ function testModelHandler(deps: CodeArtsStatusRouteOptions) {
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     let id = ''
     try {
       const body = JSON.parse(await readBody(req)) as { id?: unknown }
@@ -1833,10 +1716,6 @@ function queueHandler(deps: CodeArtsStatusRouteOptions) {
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     json(res, 200, { queue: deps.queue?.() ?? [] })
   }
 }
@@ -1846,10 +1725,6 @@ function debugHandler(deps: CodeArtsStatusRouteOptions) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'GET') {
       json(res, 405, { error: 'method not allowed' })
-      return
-    }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
       return
     }
     json(res, 200, {
@@ -2030,10 +1905,6 @@ function loginStartHandler(
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     const targetId = (new URL(req.url ?? '', 'http://localhost').searchParams.get('account') ?? '').trim()
     try {
       const session = await startLogin()
@@ -2089,10 +1960,6 @@ function loginPollHandler(
       json(res, 405, { error: 'method not allowed' })
       return
     }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
-      return
-    }
     const url = new URL(req.url ?? '', 'http://localhost')
     const key = url.searchParams.get('url') ?? ''
     if (active.has(key)) {
@@ -2123,10 +1990,6 @@ function loginCallbackHandler(active: Map<string, LoginSession>) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (req.method !== 'POST') {
       json(res, 405, { error: 'method not allowed' })
-      return
-    }
-    if (!loopbackRequest(req)) {
-      json(res, 403, { error: 'request-not-trusted' })
       return
     }
     const sessionUrl = new URL(req.url ?? '', 'http://localhost').searchParams.get('url') ?? ''

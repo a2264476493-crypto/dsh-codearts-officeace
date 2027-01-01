@@ -29,7 +29,7 @@ import {
   forgetOfficeAceUnavailable,
   touchOfficeAceUnavailable,
 } from './store.ts'
-import { localDateKey } from './usage.ts'
+import { localDateKey, officeAceUsageTracker } from './usage.ts'
 import { liveModels, modelTokenRates, type GatewayModel } from './upstream.ts'
 import {
   createOfficeAceVisionProbeScheduler,
@@ -81,6 +81,8 @@ export interface RegisterOfficeAceOptions {
 
 /** 默认每小时后台拉一次 `/models` 与 `/v1/model-token-rates`（对齐码道「启动 + 每小时」节奏）。 */
 export const DEFAULT_OFFICEACE_MODEL_REFRESH_MS = 60 * 60_000
+/** 与码道上游 #36 相同的账本合并周期：长驻宿主每 15s 吸收一次其他进程写入。 */
+export const OFFICEACE_USAGE_RELOAD_INTERVAL_MS = 15_000
 
 export interface OfficeAceHandle {
   catalog: CodeArtsCatalog
@@ -168,7 +170,7 @@ export function buildOfficeAceCatalog(
     // 这里用绿叶符号代替 SVG 图标（放在倍率前，与官方「图标在名字后、倍率前」顺序一致）；
     // 插件卡片内则通过 nightDiscount 字段画真正的绿色折扣 SVG。
     // 绿叶只依据官方 credit_cost_rules 判定，自定义估算倍率不冒领绿叶。
-    const nightDiscount = hasOfficeAceNightDiscount(rules)
+    const nightDiscount = hasOfficeAceNightDiscount(rules, officialBase)
     const labelBase = nightDiscount ? `${baseName} 🌿` : baseName
     const ctxOv = ctxOverrides[keyLower]
     const maxOv = maxOverrides[keyLower]
@@ -403,6 +405,7 @@ export async function registerOfficeAce(
   let autoclaimTimer: ReturnType<typeof setInterval> | undefined
   let rateRefreshTimer: ReturnType<typeof setInterval> | undefined
   let modelRefreshTimer: ReturnType<typeof setInterval> | undefined
+  let usageReloadTimer: ReturnType<typeof setInterval> | undefined
   let blacklistRecheckTimer: ReturnType<typeof setInterval> | undefined
   let blacklistInitialTimer: ReturnType<typeof setTimeout> | undefined
   const release = (): void => {
@@ -412,6 +415,7 @@ export async function registerOfficeAce(
     if (modelRetryTimer !== undefined) clearTimeout(modelRetryTimer)
     if (rateRefreshTimer !== undefined) clearInterval(rateRefreshTimer)
     if (modelRefreshTimer !== undefined) clearInterval(modelRefreshTimer)
+    if (usageReloadTimer !== undefined) clearInterval(usageReloadTimer)
     if (blacklistRecheckTimer !== undefined) clearInterval(blacklistRecheckTimer)
     if (blacklistInitialTimer !== undefined) clearTimeout(blacklistInitialTimer)
     try {
@@ -505,6 +509,19 @@ export async function registerOfficeAce(
 
   // 启动首轮拉取改为后台非阻塞（不拖慢 adapter 注册，有快照时界面已秒出列表）；失败自动重试直到成功。
   if (account !== undefined) void runModelLoad()
+
+  // 用量账本周期合并：不能只靠 /status 读时顺手合并，后台常驻也要把其他进程写入并回内存。
+  try {
+    const tracker = officeAceUsageTracker()
+    void tracker.load().catch(() => {})
+    usageReloadTimer = setInterval(() => {
+      if (released) return
+      void tracker.reloadFromDiskMerging().catch(() => {})
+    }, OFFICEACE_USAGE_RELOAD_INTERVAL_MS)
+    ;(usageReloadTimer as { unref?: () => void }).unref?.()
+  } catch {
+    /* ignore */
+  }
 
   // 每小时后台刷新一次模型清单 + 官方倍率/分时规则，长时间挂着 DSH 也能自动发现新模型和倍率变化。
   try {

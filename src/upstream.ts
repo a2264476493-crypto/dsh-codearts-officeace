@@ -1431,6 +1431,30 @@ function creditRatioOf(record: Record<string, unknown>): string | undefined {
   return match === null ? undefined : `${match[1]}x`
 }
 
+function ratioNumber(entry: Record<string, unknown>): number | undefined {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*x\s*$/i.exec(firstString(entry.ratio_display))
+  return match === null ? undefined : Number(match[1])
+}
+
+/**
+ * `credit[]` 里是否存在比基准档严格更低的时段倍率。基准档与 `creditRatioOf`
+ * 使用同一套取值顺序；这里只判断优惠是否存在，不推算时区或当前是否生效。
+ */
+export function hasOffPeakDiscount(record: Record<string, unknown>): boolean {
+  const credits = asArray(record.credit).map(asRecord)
+  if (credits.length < 2) return false
+  const base =
+    credits.find(entry => entry.time_slot_id === 'default') ??
+    credits.find(entry => entry.time_slot_id === null || entry.time_slot_id === undefined) ??
+    credits[0]
+  const baseValue = base === undefined ? undefined : ratioNumber(base)
+  if (baseValue === undefined) return false
+  return credits.some((entry) => {
+    const value = ratioNumber(entry)
+    return value !== undefined && value < baseValue
+  })
+}
+
 /**
  * 内置模型：`GET /v1/model/builtin`（`Agent-Type: PromptCenter`）。
  * 实测响应 `{ count, builtinModels: [{ model_id, model_name, model_desc,
@@ -1447,10 +1471,11 @@ async function fetchBuiltinModels(
   const out: CodeArtsModelInfo[] = []
   for (const raw of asArray(body.builtinModels)) {
     const model = asRecord(raw)
-    if (model.enable === false) continue
+    if (model.enable === false || model.display_enabled === false) continue
     const id = firstString(model.model_id, model.model_name)
     if (id === '') continue
     const ratio = creditRatioOf(model)
+    const nightDiscount = hasOffPeakDiscount(model)
     // 「上游真给了这个窗口」要在这里记下：后面 backfillParams 会把 0 补成参数表里的值，
     // 那时就分不出是上游给的还是我们兜的（issue #9 的遗留项）。
     const contextWindow = positive(model.context_window)
@@ -1462,6 +1487,7 @@ async function fetchBuiltinModels(
       maxTokens: positive(model.max_tokens),
       supportsImages: model.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
+      ...(nightDiscount ? { nightDiscount: true } : {}),
     })
   }
   return out
@@ -1490,6 +1516,7 @@ async function fetchBenefitModels(
     if (id === '') continue
     // 福利模型的上游 credit 照样记下（展示层强制 x0.00），别把原始事实丢掉。
     const ratio = creditRatioOf(model)
+    const nightDiscount = hasOffPeakDiscount(model)
     const contextWindow = positive(model.context_window)
     out.push({
       id,
@@ -1499,6 +1526,7 @@ async function fetchBenefitModels(
       maxTokens: positive(model.max_tokens),
       supportsImages: model.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
+      ...(nightDiscount ? { nightDiscount: true } : {}),
       benefit: true,
     })
   }
@@ -1565,6 +1593,7 @@ async function fetchAgentModels(
     if (id === '') continue
     // 实测 credit 挂在条目顶层；params 里也试一把，免得上游换位置就整列消失。
     const ratio = creditRatioOf(model) ?? creditRatioOf(params)
+    const nightDiscount = hasOffPeakDiscount(model) || hasOffPeakDiscount(params)
     const contextWindow = positive(params.context_window)
     out.push({
       id,
@@ -1576,6 +1605,7 @@ async function fetchAgentModels(
       maxTokens: positive(params.max_tokens) || positive(params.output_context_window),
       supportsImages: model.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
+      ...(nightDiscount ? { nightDiscount: true } : {}),
     })
   }
   return out
@@ -1643,6 +1673,7 @@ async function fetchThirdPartyModels(
     const id = firstString(flat.model_id, item.model_id, item.model_alias, flat.service_name, flat.third_party_model)
     if (id === '') continue
     const ratio = creditRatioOf(item) ?? creditRatioOf(flat)
+    const nightDiscount = hasOffPeakDiscount(item) || hasOffPeakDiscount(flat)
     const contextWindow = positive(flat.context_window)
     out.push({
       id,
@@ -1652,6 +1683,7 @@ async function fetchThirdPartyModels(
       maxTokens: positive(flat.max_tokens) || positive(flat.output_context_window),
       supportsImages: item.supports_images === true || flat.supports_images === true,
       ...(ratio === undefined ? {} : { ratio }),
+      ...(nightDiscount ? { nightDiscount: true } : {}),
     })
   }
   return out

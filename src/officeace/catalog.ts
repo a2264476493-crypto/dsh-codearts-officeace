@@ -12,6 +12,14 @@ import type { GatewayModel } from './upstream.ts'
 const DEFAULT_CONTEXT = 131_072
 const DEFAULT_MAX_OUTPUT = 32_768
 
+/**
+ * 网关 `/models` 的启停状态：老网关用 `active`，新网关实际下发 `enable` / `disable`。
+ * 缺省状态（测试或简化记录）沿用旧行为视为可用，只有明确停用的状态才剔除。
+ */
+export function isOfficeAceModelActive(status: string | undefined): boolean {
+  return status === undefined || status === 'active' || status === 'enable'
+}
+
 const BRAND_TOKENS: Record<string, string> = {
   glm: 'GLM',
   deepseek: 'DeepSeek',
@@ -37,7 +45,7 @@ export function formatOfficeAceModelName(id: string, upstreamName?: string): str
 export function toCatalogModels(list: readonly GatewayModel[]): CodeArtsModelInfo[] {
   const byLowerId = new Map<string, CodeArtsModelInfo>()
   for (const m of list) {
-    if (m.status !== undefined && m.status !== 'active') continue
+    if (!isOfficeAceModelActive(m.status)) continue
     const cap = officeAceModelCapability(m.id)
     const gwContext = Number(m.max_input_tokens ?? m.context_length ?? 0) || 0
     const context = cap?.contextLength ?? (gwContext || DEFAULT_CONTEXT)
@@ -104,7 +112,7 @@ export function partitionOfficeAceModels(
   const extraMap = new Map<string, Item>()
 
   for (const m of list) {
-    if (m.status !== undefined && m.status !== 'active') continue
+    if (!isOfficeAceModelActive(m.status)) continue
     const rawId = typeof m.id === 'string' ? m.id.trim() : ''
     if (rawId === '') continue
     const { id, isZx } = resolveOfficeAceModelId(rawId, rateSet)

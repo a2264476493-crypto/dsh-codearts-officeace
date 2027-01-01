@@ -20,6 +20,7 @@ import {
   CreditQuotaBlock,
   OFFICIAL_USAGE_URL,
   ModelChoiceRow,
+  NightDiscountBadge,
   OUTPUT_STOPS,
   RepoLink,
   TabPanel,
@@ -1755,8 +1756,20 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                             )}
                             {(choice.ratio !== undefined ||
                               choice.supportsImages === true ||
-                              choice.invokeCount !== undefined) && (
-                              <span className={styles.modelMeta}>
+                              choice.invokeCount !== undefined ||
+                              (choice.benefit !== true && choice.nightDiscount === true)) && (
+                              <span
+                                className={styles.modelMeta}
+                                title={choice.benefit !== true && choice.nightDiscount === true ? t('modelOffPeakDiscount') : undefined}
+                              >
+                                {choice.benefit !== true && choice.nightDiscount === true && (
+                                  <NightDiscountBadge
+                                    label={t('modelOffPeakDiscount')}
+                                    hasText={choice.ratio !== undefined ||
+                                      choice.supportsImages === true ||
+                                      choice.invokeCount !== undefined}
+                                  />
+                                )}
                                 {[
                                   choice.ratio,
                                   choice.supportsImages === true ? t('modelImages') : undefined,

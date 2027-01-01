@@ -36,6 +36,7 @@ import {
 import type { CardTab, ClaimResponse, ModelChoice, ModelSelectionDoc, ModelTestResult, Translate } from './CardShared.tsx'
 import { OFFICEACE_DOCK_REFRESH_EVENT } from './OfficeAceCreditDock.tsx'
 import { OFFICEACE_LOW_BALANCE_THRESHOLD, officeAceBalanceState } from './dock-line.ts'
+import { startPolling } from './live-store.ts'
 import styles from './CodeArtsPluginCard.module.css'
 
 const OFFICEACE_CONCURRENCY_API = '/api/officeace/concurrency'
@@ -520,14 +521,16 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
     }
     setConcurrencyCoolingDetails(details)
   }
-  const refreshConcurrency = useCallback(async (): Promise<void> => {
+  const refreshConcurrency = useCallback(async (): Promise<'ok' | 'backoff'> => {
     try {
       const res = await fetch(OFFICEACE_CONCURRENCY_API, { headers: { Accept: 'application/json' } })
-      if (!res.ok) return
+      if (res.status === 403) return 'backoff'
+      if (!res.ok) return 'ok'
       applyConcurrencySnapshot((await res.json()) as OfficeAceConcurrencySnapshot)
     } catch {
       /* 老后端没有这条路由时保持默认 4 */
     }
+    return 'ok'
   }, [])
 
   const saveAccountConcurrency = useCallback(async (accountId: string, next: number): Promise<void> => {
@@ -555,9 +558,10 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
   }, [concurrencyCaps, concurrencyDefault, concurrencySavingId])
 
   
-  const refresh = useCallback(async (force = false): Promise<void> => {
+  const refresh = useCallback(async (force = false): Promise<'ok' | 'backoff'> => {
     try {
       const res = await fetch(force ? `${STATUS_API}?force=1` : STATUS_API, { headers: { Accept: 'application/json' } })
+      if (res.status === 403 && !force) return 'backoff'
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = (await res.json()) as OfficeAceStatus
       setStatus(data)
@@ -568,6 +572,7 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
       setStatusPhase('failed')
       setLoadError(error instanceof Error ? error.message : String(error))
     }
+    return 'ok'
   }, [])
 
   useEffect(() => {
@@ -578,14 +583,12 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
 
   // 顺手刷新：并发在飞数 / 本地等待队列是实时状态，卡片打开期间每 3 秒轻量轮询本机路由。
   useEffect(() => {
-    const timer = window.setInterval(() => void refreshConcurrency(), 3_000)
-    return () => window.clearInterval(timer)
+    return startPolling(refreshConcurrency, 3_000)
   }, [refreshConcurrency])
 
   // 积分 / 用量本地账本定期刷新（只读缓存，不触发上游 force）
   useEffect(() => {
-    const timer = window.setInterval(() => void refresh(false), 60_000)
-    return () => window.clearInterval(timer)
+    return startPolling(() => refresh(false), 60_000)
   }, [refresh])
 
   // 基于时间的文案（STS/登录有效期）每 30s 拨动时间基准，过期后自动切换文案，不依赖数据刷新。
@@ -1802,9 +1805,11 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
                                     {c.officialRatio && c.ratio !== undefined ? (
                                       <span
                                         className={styles.modelMeta}
-                                        title={c.nightDiscount === true ? '夜间优惠（该型号有分时段折扣）' : undefined}
+                                        title={c.nightDiscount === true ? t('modelOffPeakDiscount') : undefined}
                                       >
-                                        {c.nightDiscount === true && <NightDiscountBadge />}
+                                        {c.nightDiscount === true && (
+                                          <NightDiscountBadge label={t('modelOffPeakDiscount')} hasText />
+                                        )}
                                         {c.ratio}
                                       </span>
                                     ) : (

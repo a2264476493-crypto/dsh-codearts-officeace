@@ -1205,6 +1205,8 @@ describe('officeace composer hint', () => {
     const fakeWindow = {
       setInterval: () => 1,
       clearInterval: () => {},
+      setTimeout: () => 1,
+      clearTimeout: () => {},
     }
     vi.stubGlobal('window', fakeWindow)
     vi.stubGlobal('fetch', (async (input: unknown) => {

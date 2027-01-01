@@ -16,7 +16,6 @@
  * @module dsh-codearts/usage
  */
 
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -231,6 +230,44 @@ function mergeDayMax(a: UsageDay, b: UsageDay): UsageDay {
   return merged
 }
 
+function addStore(a: Record<string, UsageTotals>, b: Record<string, UsageTotals>): Record<string, UsageTotals> {
+  const out: Record<string, UsageTotals> = {}
+  for (const [key, totals] of Object.entries(a)) out[key] = { ...totals }
+  for (const [key, totals] of Object.entries(b)) {
+    const current = out[key] ?? emptyTotals()
+    mergeTotals(current, totals)
+    out[key] = current
+  }
+  return out
+}
+
+function addCounts(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { ...a }
+  for (const [key, count] of Object.entries(b)) out[key] = (out[key] ?? 0) + count
+  return out
+}
+
+function mergeInitialDay(disk: UsageDay, local: UsageDay): UsageDay {
+  const merged: UsageDay = {
+    models: addStore(disk.models, local.models),
+    accounts: addStore(disk.accounts, local.accounts),
+  }
+  if (disk.hours !== undefined || local.hours !== undefined) merged.hours = addStore(disk.hours ?? {}, local.hours ?? {})
+  if (disk.failures !== undefined || local.failures !== undefined) merged.failures = addCounts(disk.failures ?? {}, local.failures ?? {})
+  if (disk.failuresByAccount !== undefined || local.failuresByAccount !== undefined) {
+    merged.failuresByAccount = addCounts(disk.failuresByAccount ?? {}, local.failuresByAccount ?? {})
+  }
+  if (disk.ttft !== undefined || local.ttft !== undefined) {
+    const left = disk.ttft ?? []
+    const right = local.ttft ?? []
+    merged.ttft = Array.from(
+      { length: Math.max(left.length, right.length, TTFT_BUCKET_COUNT) },
+      (_, index) => (left[index] ?? 0) + (right[index] ?? 0),
+    )
+  }
+  return merged
+}
+
 /** 本地日期键 YYYY-MM-DD（不用 toISOString：那是 UTC，会把跨零点的用量算到前一天）。 */
 export function localDateKey(at: number = Date.now()): string {
   const d = new Date(at)
@@ -350,6 +387,9 @@ export interface UsageTrackerOptions {
   now?: () => number
   /** 落盘防抖毫秒数（流式请求里每帧都写盘太浪费）。 */
   saveDebounceMs?: number
+  /** 文件读写 seam，测试用 deferred 覆盖慢加载与停用竞态。 */
+  readFile?: (path: string) => Promise<string>
+  writeFile?: (path: string, value: unknown) => Promise<void>
 }
 
 /**
@@ -364,83 +404,58 @@ export class CodeArtsUsageTracker {
   private lastAt: number | undefined
   private loaded = false
   private loading: Promise<void> | undefined
+  private reloading: Promise<void> | undefined
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   private saving: Promise<void> = Promise.resolve()
+  private disposed = false
+  private disposing: Promise<void> | undefined
 
   private readonly path: string | undefined
   private readonly now: () => number
   private readonly saveDebounceMs: number
+  private readonly read: (path: string) => Promise<string>
+  private readonly write: (path: string, value: unknown) => Promise<void>
 
   constructor(options: UsageTrackerOptions = {}) {
     this.path = options.path
     this.now = options.now ?? (() => Date.now())
     this.saveDebounceMs = options.saveDebounceMs ?? 2_000
+    this.read = options.readFile ?? ((path) => readFile(path, 'utf8'))
+    this.write = options.writeFile ?? writeJsonAtomic
   }
 
   /** 读账本（懒加载，只读一次）。 */
   async load(): Promise<void> {
-    this.loading ??= this.readFile()
+    if (this.disposed) return
+    this.loading ??= this.loadFromDisk()
     return this.loading
   }
 
-  /**
-   * 把磁盘账本重新读出来，与内存按「逐字段取 max」合并（读路径专用）。
-   *
-   * 背景：`load()` 只读一次磁盘；当本插件被多个进程/CLI 共享同一个账本文件时，
-   * 读方进程会永久停在启动那一刻的快照（本机实测：接口长期 71、文件已 167）。
-   * 合并而不是覆盖：计数器只增不减，取 max 既能吸收其他进程写入的新数据，
-   * 又保留本进程尚未落盘的最新增量，且不会像「相加」那样重复计数。
-   *
-   * 果办读路径调用它；码道不调用，行为不变。
-   */
-  async reloadFromDiskMerging(): Promise<void> {
-    if (this.path === undefined) return
-    let raw: string
-    try {
-      raw = await readFile(this.path, 'utf8')
-    } catch {
-      return
+  private async loadFromDisk(): Promise<void> {
+    if (!this.loaded && !this.disposed) {
+      const disk = await this.readDiskDays(true)
+      if (disk !== undefined) this.mergeInitialDays(disk)
     }
-    let parsed: Partial<UsageFile>
-    try {
-      parsed = JSON.parse(raw) as Partial<UsageFile>
-    } catch {
-      return
-    }
-    if (parsed.version !== 1 || typeof parsed.days !== 'object' || parsed.days === null) return
-    for (const [date, dayRaw] of Object.entries(parsed.days)) {
-      if (typeof dayRaw !== 'object' || dayRaw === null) continue
-      const stored = dayRaw as UsageDay
-      const disk: UsageDay = { models: normalizeStore(stored.models), accounts: normalizeStore(stored.accounts) }
-      if (stored.hours !== undefined) disk.hours = normalizeStore(stored.hours)
-      const failures = normalizeCounts(stored.failures)
-      if (failures !== undefined) disk.failures = failures
-      const failuresByAccount = normalizeCounts(stored.failuresByAccount)
-      if (failuresByAccount !== undefined) disk.failuresByAccount = failuresByAccount
-      const ttft = normalizeBuckets(stored.ttft)
-      if (ttft !== undefined) disk.ttft = ttft
-      const mem = this.days.get(date)
-      this.days.set(date, mem === undefined ? disk : mergeDayMax(mem, disk))
-    }
-    this.prune(this.now())
     this.loaded = true
   }
 
-  private async readFile(): Promise<void> {
-    if (this.loaded || this.path === undefined || !existsSync(this.path)) {
-      this.loaded = true
-      return
-    }
+  private async readDiskDays(allowAfterDispose = false): Promise<Map<string, UsageDay> | undefined> {
+    if (this.path === undefined || (this.disposed && !allowAfterDispose)) return undefined
     try {
-      const raw = await readFile(this.path, 'utf8')
-      const parsed = JSON.parse(raw) as Partial<UsageFile>
-      if (parsed.version !== 1 || typeof parsed.days !== 'object' || parsed.days === null) return
-      for (const [date, day] of Object.entries(parsed.days)) {
-        if (typeof day !== 'object' || day === null) continue
-        const stored = day as UsageDay
-        const models = normalizeStore(stored.models)
-        const accounts = normalizeStore(stored.accounts)
-        const restored: UsageDay = { models, accounts }
+      const raw = await this.read(this.path)
+      if (this.disposed && !allowAfterDispose) return undefined
+      let parsed: Partial<UsageFile>
+      try {
+        parsed = JSON.parse(raw) as Partial<UsageFile>
+      } catch {
+        return undefined
+      }
+      if (parsed.version !== 1 || typeof parsed.days !== 'object' || parsed.days === null) return undefined
+      const days = new Map<string, UsageDay>()
+      for (const [date, dayRaw] of Object.entries(parsed.days)) {
+        if (typeof dayRaw !== 'object' || dayRaw === null) continue
+        const stored = dayRaw as UsageDay
+        const restored: UsageDay = { models: normalizeStore(stored.models), accounts: normalizeStore(stored.accounts) }
         if (stored.hours !== undefined) restored.hours = normalizeStore(stored.hours)
         const failures = normalizeCounts(stored.failures)
         if (failures !== undefined) restored.failures = failures
@@ -448,15 +463,49 @@ export class CodeArtsUsageTracker {
         if (failuresByAccount !== undefined) restored.failuresByAccount = failuresByAccount
         const ttft = normalizeBuckets(stored.ttft)
         if (ttft !== undefined) restored.ttft = ttft
-        this.days.set(date, restored)
+        days.set(date, restored)
       }
-      this.prune(this.now())
+      return days
     } catch {
-      // 账本坏了不值得让插件起不来：丢掉重建。
-      this.days.clear()
-    } finally {
-      this.loaded = true
+      return undefined
     }
+  }
+
+  private mergeInitialDays(disk: Map<string, UsageDay>): void {
+    for (const [date, stored] of disk) {
+      const memory = this.days.get(date)
+      this.days.set(date, memory === undefined ? stored : mergeInitialDay(stored, memory))
+    }
+    this.prune(this.now())
+  }
+
+  private mergeDiskDays(disk: Map<string, UsageDay>): void {
+    if (this.disposed) return
+    for (const [date, stored] of disk) {
+      const memory = this.days.get(date)
+      this.days.set(date, memory === undefined ? stored : mergeDayMax(memory, stored))
+    }
+    this.prune(this.now())
+  }
+
+  /**
+   * 定期把其他进程写入的账本并回内存，重复调用共享同一次读盘。
+   *
+   * 逐字段取 max 使读侧合并幂等，并避免旧的磁盘快照覆盖较新的内存值。它只处理
+   * 读取与内存合并；多进程同时整文件写仍可能丢更新，max 并不解决写入竞争。
+   */
+  async reloadFromDiskMerging(): Promise<void> {
+    if (this.path === undefined || this.disposed) return
+    await this.load()
+    if (this.disposed) return
+    this.reloading ??= this.readDiskDays()
+      .then((disk) => {
+        if (disk !== undefined) this.mergeDiskDays(disk)
+      })
+      .finally(() => {
+        this.reloading = undefined
+      })
+    return this.reloading
   }
 
   private day(dateKey: string): UsageDay {
@@ -479,6 +528,7 @@ export class CodeArtsUsageTracker {
 
   /** 记一次请求（不等到 usage 帧）。 */
   noteRequest(accountId: string, model: string, at: number = this.now()): void {
+    if (this.disposed) return
     const day = this.day(localDateKey(at))
     addTotals(this.bucket(day.models, model), { requests: 1 })
     addTotals(this.bucket(day.accounts, accountId), { requests: 1 })
@@ -490,6 +540,7 @@ export class CodeArtsUsageTracker {
 
   /** 记一次 usage 帧。 */
   noteUsage(accountId: string, model: string, raw: RawUsage | undefined, at: number = this.now()): void {
+    if (this.disposed) return
     const usage = normalizeUsage(raw)
     if (usage.totalTokens === 0 && usage.promptTokens === 0 && usage.completionTokens === 0) return
     const day = this.day(localDateKey(at))
@@ -514,7 +565,7 @@ export class CodeArtsUsageTracker {
    * 否则一个排队重试就能把失败率刷成好几倍。`kind` 用 shim 的失败出口标识。
    */
   noteFailure(kind: string, accountId?: string, at: number = this.now()): void {
-    if (kind === '') return
+    if (this.disposed || kind === '') return
     const day = this.day(localDateKey(at))
     day.failures ??= {}
     day.failures[kind] = (day.failures[kind] ?? 0) + 1
@@ -534,7 +585,7 @@ export class CodeArtsUsageTracker {
    * 因为那正是用户盯着转圈等掉的时长。
    */
   noteLatency(ms: number, at: number = this.now()): void {
-    if (!Number.isFinite(ms) || ms < 0) return
+    if (this.disposed || !Number.isFinite(ms) || ms < 0) return
     const day = this.day(localDateKey(at))
     day.ttft ??= new Array<number>(TTFT_BUCKET_COUNT).fill(0)
     let index = TTFT_BUCKETS_MS.findIndex((limit) => ms <= limit)
@@ -636,7 +687,7 @@ export class CodeArtsUsageTracker {
   }
 
   private scheduleSave(): void {
-    if (this.path === undefined) return
+    if (this.path === undefined || this.disposed) return
     if (this.saveTimer !== undefined) return
     this.saveTimer = setTimeout(() => {
       this.saveTimer = undefined
@@ -647,6 +698,10 @@ export class CodeArtsUsageTracker {
 
   /** 立即落盘（关停时调用，别丢最后几秒的账）。 */
   async flush(): Promise<void> {
+    if (this.disposed) {
+      await this.disposing
+      return
+    }
     if (this.saveTimer !== undefined) {
       clearTimeout(this.saveTimer)
       this.saveTimer = undefined
@@ -654,12 +709,28 @@ export class CodeArtsUsageTracker {
     await this.save()
   }
 
-  private save(): Promise<void> {
-    if (this.path === undefined) return Promise.resolve()
+  /**
+   * 停止读写并落最后一次账。已经在飞的读取会被等待，但其结果不再并入内存；
+   * 返回的 promise resolve 后，不会再有本 tracker 发起的文件读写。
+   */
+  dispose(): Promise<void> {
+    if (this.disposing !== undefined) return this.disposing
+    this.disposed = true
+    if (this.saveTimer !== undefined) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = undefined
+    }
+    const reads = [this.loading, this.reloading].filter((value): value is Promise<void> => value !== undefined)
+    this.disposing = Promise.allSettled(reads).then(() => this.save(true))
+    return this.disposing
+  }
+
+  private save(force = false): Promise<void> {
+    if (this.path === undefined || (this.disposed && !force)) return Promise.resolve()
     const doc: UsageFile = { version: 1, days: Object.fromEntries(this.days) }
     this.saving = this.saving.then(
-      () => writeJsonAtomic(this.path as string, doc),
-      () => writeJsonAtomic(this.path as string, doc),
+      () => this.write(this.path as string, doc),
+      () => this.write(this.path as string, doc),
     )
     return this.saving
   }

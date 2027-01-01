@@ -22,12 +22,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type MouseEvent } from 'react'
 import { Button, StateDot, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import { DEFAULT_DOCK_FLAGS, type CodeArtsDockFlags, type CodeArtsWebStatus } from '../web-status.ts'
+import { DEFAULT_DOCK_FLAGS, type CodeArtsDockFlags } from '../dock-flags.ts'
+import type { CodeArtsWebStatus } from '../web-status.ts'
 import type { UsageTotals } from '../usage.ts'
 import { stripModelSuffixes } from '../catalog.ts'
 import { buildDockLine, DOCK_SEGMENT_SEPARATOR, OFFICEACE_LOW_BALANCE_THRESHOLD, officeAceBalanceState, type OfficeAceBalanceState } from './dock-line.ts'
 import { dockSnapshot, publishDock, subscribeDock } from './dock-store.ts'
-import { setLiveActiveProvider } from './live-store.ts'
+import { setLiveActiveProvider, startPolling } from './live-store.ts'
 import {
   ensureSuppressStyle,
   markForeignDockEntries,
@@ -355,15 +356,16 @@ export function CodeArtsCreditDock(props: CodeArtsCreditDockProps): ReactElement
     }
   }, [])
 
-  const loadStatus = useCallback(async (force: boolean): Promise<void> => {
+  const loadStatus = useCallback(async (force: boolean): Promise<'ok' | 'backoff'> => {
     try {
       const res = await fetch(force ? `${statusPath}?force=1` : statusPath, {
         headers: { Accept: 'application/json' },
         credentials: 'same-origin',
       })
-      if (!res.ok) return
+      if (res.status === 403) return 'backoff'
+      if (!res.ok) return 'ok'
       const data = (await res.json().catch(() => undefined)) as CodeArtsWebStatus | undefined
-      if (data === undefined || !mounted.current) return
+      if (data === undefined || !mounted.current) return 'ok'
       // 开关进共享状态（码道）或只写本实例局部 state（OfficeAce 隔离模式）。
       if (data.dock !== undefined) {
         if (isolatedDock) setFlags({ ...DEFAULT_DOCK_FLAGS, ...data.dock })
@@ -384,12 +386,13 @@ export function CodeArtsCreditDock(props: CodeArtsCreditDockProps): ReactElement
         : data.credits === undefined ? [] : [data.credits]
       if (pool.length === 0) {
         setRemain(null)
-        return
+        return 'ok'
       }
       setRemain(pool.reduce((sum, item) => sum + item.credits.total.remain, 0))
     } catch {
       // 积分是锦上添花，拉不到就别显示 —— 别在对话底部弹错误打扰用户。
     }
+    return 'ok'
   }, [statusPath, isolatedDock])
 
   useEffect(() => {
@@ -406,12 +409,7 @@ export function CodeArtsCreditDock(props: CodeArtsCreditDockProps): ReactElement
       setAnchor(null)
       return
     }
-    let timer: number | undefined
-    void loadStatus(false)
-    timer = window.setInterval(() => void loadStatus(false), REFRESH_INTERVAL_MS)
-    return () => {
-      if (timer !== undefined) window.clearInterval(timer)
-    }
+    return startPolling(() => loadStatus(false), REFRESH_INTERVAL_MS)
   }, [active, loadStatus])
 
   // 排队只在等上游开流时有值；没有排队就保持安静，别在底部常驻一个「排队 0」。
@@ -420,25 +418,24 @@ export function CodeArtsCreditDock(props: CodeArtsCreditDockProps): ReactElement
       setQueued(null)
       return
     }
-    let timer: number | undefined
-    const refresh = async (): Promise<void> => {
+    return startPolling(async () => {
       try {
         const res = await fetch(queuePath, {
           headers: { Accept: 'application/json' },
           credentials: 'same-origin',
         })
-        if (!res.ok) return
+        if (res.status === 403) {
+          if (mounted.current) setQueued(null)
+          return 'backoff'
+        }
+        if (!res.ok) return 'ok'
         const data = (await res.json().catch(() => undefined)) as { queue?: QueueEntry[] } | undefined
         if (mounted.current) setQueued(data?.queue?.[0] ?? null)
       } catch {
         // 排队信息是提示性的，拉不到就当没排队。
       }
-    }
-    void refresh()
-    timer = window.setInterval(refresh, QUEUE_INTERVAL_MS)
-    return () => {
-      if (timer !== undefined) window.clearInterval(timer)
-    }
+      return 'ok'
+    }, QUEUE_INTERVAL_MS)
   }, [active, queuePath])
 
   // 本地并发排队（果办）：只在有等待请求时显示，队列清空就自动收起。
@@ -447,14 +444,17 @@ export function CodeArtsCreditDock(props: CodeArtsCreditDockProps): ReactElement
       setLocalWaiting(0)
       return
     }
-    let timer: number | undefined
-    const refresh = async (): Promise<void> => {
+    return startPolling(async () => {
       try {
         const res = await fetch(concurrencyPath, {
           headers: { Accept: 'application/json' },
           credentials: 'same-origin',
         })
-        if (!res.ok) return
+        if (res.status === 403) {
+          if (mounted.current) setLocalWaiting(0)
+          return 'backoff'
+        }
+        if (!res.ok) return 'ok'
         const data = (await res.json().catch(() => undefined)) as { waiting?: unknown } | undefined
         const waiting = typeof data?.waiting === 'number' && Number.isFinite(data.waiting)
           ? Math.max(0, Math.floor(data.waiting))
@@ -463,12 +463,8 @@ export function CodeArtsCreditDock(props: CodeArtsCreditDockProps): ReactElement
       } catch {
         // 排队提示是辅助信息，拉不到就不显示。
       }
-    }
-    void refresh()
-    timer = window.setInterval(refresh, QUEUE_INTERVAL_MS)
-    return () => {
-      if (timer !== undefined) window.clearInterval(timer)
-    }
+      return 'ok'
+    }, QUEUE_INTERVAL_MS)
   }, [active, concurrencyPath])
 
   const close = useCallback(() => setAnchor(null), [])

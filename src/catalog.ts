@@ -172,6 +172,7 @@ export function catalogSignature(models: readonly CodeArtsModelInfo[]): string {
     model.maxTokens,
     model.supportsImages,
     model.ratio ?? '',
+    model.nightDiscount === true,
     model.benefit === true,
     model.thinking?.strengths.join(',') ?? '',
     model.thinking?.default ?? '',
@@ -377,6 +378,7 @@ function richerModel(current: CodeArtsModelInfo, next: CodeArtsModelInfo): CodeA
     maxTokens: keep.maxTokens > 0 ? keep.maxTokens : drop.maxTokens,
     supportsImages: keep.supportsImages || drop.supportsImages,
     ...(ratio === undefined ? {} : { ratio }),
+    ...(keep.nightDiscount === true || drop.nightDiscount === true ? { nightDiscount: true } : {}),
     ...(thinking === undefined ? {} : { thinking }),
     ...(benefit ? { benefit: true } : {}),
   }
@@ -432,6 +434,19 @@ export function carryKnownWindows(
       // 「改回跟随上游」要用的标称值也跟着旧记录走，不能只搬生效值。
       ...(old.contextWindowDiscovered === undefined ? {} : { contextWindowDiscovered: old.contextWindowDiscovered }),
     }
+  })
+}
+
+/** thinking-variants 请求失败时保留上一轮档位；成功的响应仍可真实增删档位。 */
+export function carryKnownThinking(
+  previous: readonly CodeArtsModelInfo[],
+  next: readonly CodeArtsModelInfo[],
+): readonly CodeArtsModelInfo[] {
+  const known = new Map(previous.map(model => [model.id.trim().toLowerCase(), model.thinking] as const))
+  return next.map(model => {
+    if (model.thinking !== undefined) return model
+    const thinking = known.get(model.id.trim().toLowerCase())
+    return thinking === undefined ? model : { ...model, thinking }
   })
 }
 
@@ -532,6 +547,7 @@ export function backfillParams(
       supportsImages: current.supportsImages || fallback.supportsImages,
       // 倍率只来自发现：参数表里的占位条目没有 ratio，绝不能拿它当兜底。
       ...(current.ratio === undefined ? {} : { ratio: current.ratio }),
+      ...(current.nightDiscount === true ? { nightDiscount: true } : {}),
       ...(current.thinking === undefined ? {} : { thinking: current.thinking }),
       ...(current.benefit === true ? { benefit: true } : {}),
     })
