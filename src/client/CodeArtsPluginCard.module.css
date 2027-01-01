@@ -57,6 +57,130 @@
   font-variant-numeric: tabular-nums;
 }
 
+.versionNotesButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-brand-text);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.versionNotesButton:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 本版更新：升级后首次打开的一条轻提示；展开后全文就在卡内，不依赖外链。 */
+.updateNotice {
+  margin: 0 16px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, transparent);
+}
+
+.updateNoticeBar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  flex-wrap: wrap;
+}
+
+.updateNoticeBadge {
+  flex: none;
+  margin-top: 1px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-state-business-primary);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+}
+
+.updateNoticeSummary {
+  flex: 1;
+  min-width: 200px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.updateNoticeActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.updateNoticeButton {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-brand-text);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.updateNoticeButton:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.updateNoticeDismiss {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.updateNoticeFull {
+  padding: 10px 12px 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.updateNoticeIntro {
+  margin: 0;
+}
+
+.updateNoticeFullTitle {
+  margin: 10px 0 4px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.updateNoticeFullList {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.updateNoticeFullList li + li {
+  margin-top: 4px;
+}
+
+.updateNoticeFullFoot {
+  margin: 10px 0 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.modelsEmptyNotice {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-primary));
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .headerAside {
   display: flex;
   align-items: center;

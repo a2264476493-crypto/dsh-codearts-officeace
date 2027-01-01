@@ -107,6 +107,7 @@ declare const styles: {
   readonly "modelSpec": string
   readonly "modelTokens": string
   readonly "modelTrack": string
+  readonly "modelsEmptyNotice": string
   readonly "name": string
   readonly "nameRow": string
   readonly "quotaBlock": string
@@ -138,11 +139,24 @@ declare const styles: {
   readonly "tabs": string
   readonly "testPlaceholder": string
   readonly "trendTip": string
+  readonly "updateNotice": string
+  readonly "updateNoticeActions": string
+  readonly "updateNoticeBadge": string
+  readonly "updateNoticeBar": string
+  readonly "updateNoticeButton": string
+  readonly "updateNoticeDismiss": string
+  readonly "updateNoticeFull": string
+  readonly "updateNoticeFullFoot": string
+  readonly "updateNoticeFullList": string
+  readonly "updateNoticeFullTitle": string
+  readonly "updateNoticeIntro": string
+  readonly "updateNoticeSummary": string
   readonly "usageTip": string
   readonly "usageTipName": string
   readonly "usageTipRow": string
   readonly "usageTipSep": string
   readonly "version": string
+  readonly "versionNotesButton": string
   readonly "windowAnchor": string
   readonly "windowButton": string
   readonly "windowButtonOpen": string

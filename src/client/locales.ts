@@ -250,6 +250,26 @@ export interface CodeArtsSettingsKey {
   placeholderQueued: string
   /** {seconds} 全账号上游冷却的剩余秒数。 */
   placeholderCooling: string
+  /** 插件内「本版更新说明」：一次性轻提示 + 完整正文。 */
+  updateNoticeOpen: string
+  updateNoticeLabel: string
+  updateNoticeBadge: string
+  updateNoticeSummary: string
+  updateNoticeDetails: string
+  updateNoticeCollapse: string
+  updateNoticeDismiss: string
+  updateNoticeIntro: string
+  updateNoticeHighlights: string
+  updateNoticeItemModels: string
+  updateNoticeItemLeaf: string
+  updateNoticeItemUsage: string
+  updateNoticeItemVision: string
+  updateNoticeAdvanced: string
+  updateNoticeItemAksk: string
+  updateNoticeItemSnapshot: string
+  updateNoticeUpgrade: string
+  /** 果办模型页列表仍为 0 时的就地引导。 */
+  officeaceModelsEmptyHint: string
   /** 用户消息操作行里的排队标识与悬浮说明。 */
   userActionQueue: string
   userActionQueueTitle: string
@@ -602,6 +622,24 @@ export const zh: CodeArtsSettingsKey = {
   oaPlaceholderSignedOut: '输入消息（果办尚未登录，请先在 设置 → CodeArts → 果办 登录）',
   oaPlaceholderQueued: '输入消息（果办本地并发已满，{count} 个请求排队中）',
   oaPlaceholderCooling: '输入消息（果办上游限流，约 {seconds} 秒后重试）',
+  updateNoticeOpen: '更新说明',
+  updateNoticeLabel: '本版更新说明',
+  updateNoticeBadge: 'NEW',
+  updateNoticeSummary: '已更新到 v{version}：果办模型列表已恢复，绿叶优惠标和用量刷新也已对齐。',
+  updateNoticeDetails: '查看详情',
+  updateNoticeCollapse: '收起详情',
+  updateNoticeDismiss: '知道了',
+  updateNoticeIntro: '这次更新修好了「果办渠道不显示模型」，并把码道近期的一批改进同步到码道与果办两边。',
+  updateNoticeHighlights: '更新后最明显的变化',
+  updateNoticeItemModels: '果办模型回来了：之前果办设置页可能一直显示「可选模型 0/0」，现在模型列表会正常加载。若更新后仍为空，点「刷新模型列表」即可，不需要重新登录。',
+  updateNoticeItemLeaf: '分时优惠一眼可见：码道和果办模型旁都会显示同样的绿色小叶子。它只表示该模型存在分时段优惠，不代表现在正在打折，鼠标悬停可看说明。',
+  updateNoticeItemUsage: '用量数字更及时：同时开着 DSH、命令行或其他实例时，页面上的用量会在约 15 秒内跟上，不必重启才能看到最新数字。',
+  updateNoticeItemVision: '发图、远程访问更稳：给只支持文字的模型发图时，会自动改用支持识图的模型处理当前图片，历史图片自动清理；通过反向代理或远程地址访问时，状态刷新遇到 403 会自动降频重试，不再持续刷错。',
+  updateNoticeAdvanced: '登录与高级选项',
+  updateNoticeItemAksk: '码道新增本地 AK/SK 保存，可与浏览器登录同时启用；显示设置里也可开启 SM4-GCM 传输加密（默认关闭）。',
+  updateNoticeItemSnapshot: '重启后模型列表加载更快；换账号或旧缓存过期时不会混用上一账号的模型快照。',
+  updateNoticeUpgrade: '升级提示：更新后重启一次 DSH；果办没有立即出现模型时，到 设置 → CodeArts → 果办 点「刷新模型列表」，确认勾选后保存。不确定绿叶代表什么，把鼠标悬停在叶子上。',
+  officeaceModelsEmptyHint: '模型列表还没拉取到。先点「刷新模型列表」；仍为空再重启 DSH。不需要重新登录。',
   oaDockWaiting: '本地排队 {count}',
   oaConcurrencyWaiting: '排队 {count} 个',
   oaAccountConcurrencyLive: '运行 {active}/{cap}',
@@ -954,6 +992,24 @@ export const en: CodeArtsSettingsKey = {
   oaPlaceholderSignedOut: 'Message (OfficeAce is not signed in — sign in from Settings → CodeArts → OfficeAce)',
   oaPlaceholderQueued: 'Message (OfficeAce local concurrency is full, {count} request(s) queued)',
   oaPlaceholderCooling: 'Message (OfficeAce upstream rate limited — retry in ~{seconds}s)',
+  updateNoticeOpen: "What's new",
+  updateNoticeLabel: "What's new in this release",
+  updateNoticeBadge: 'NEW',
+  updateNoticeSummary: 'Updated to v{version}: OfficeAce models are back, with aligned discount leaves and fresher usage.',
+  updateNoticeDetails: 'Details',
+  updateNoticeCollapse: 'Hide details',
+  updateNoticeDismiss: 'Got it',
+  updateNoticeIntro: 'This update fixes “OfficeAce shows no models” and brings the recent CodeArts improvements to both CodeArts and OfficeAce.',
+  updateNoticeHighlights: 'What you will notice',
+  updateNoticeItemModels: 'OfficeAce models are back: the OfficeAce settings page could stay at “0/0 models”; it now loads normally. If it is still empty after updating, click “Refresh models” — you do not need to sign in again.',
+  updateNoticeItemLeaf: 'Time-based discounts at a glance: both CodeArts and OfficeAce show the same small green leaf beside eligible models. It only means the model has an off-peak time-slot discount; it does not mean the discount is active right now. Hover for details.',
+  updateNoticeItemUsage: 'Usage stays fresh: when DSH, the CLI, or another instance share a ledger, the page catches up within about 15 seconds — no restart needed.',
+  updateNoticeItemVision: 'Images and remote access are steadier: when you send an image to a text-only model, a vision-capable model handles the current image and old images are cleaned up; behind a reverse proxy or remote address, status polling backs off on 403 instead of retrying continuously.',
+  updateNoticeAdvanced: 'Sign-in and advanced options',
+  updateNoticeItemAksk: 'CodeArts now supports locally saved AK/SK alongside browser sign-in; SM4-GCM transport encryption is available in Display settings (off by default).',
+  updateNoticeItemSnapshot: 'Model lists load faster after a restart, and old snapshots from another account or past the 24-hour limit are not reused.',
+  updateNoticeUpgrade: 'After updating: restart DSH once. If OfficeAce models do not appear immediately, go to Settings → CodeArts → OfficeAce → Refresh models, confirm the selection, then Save. Hover the green leaf if you are unsure what it means.',
+  officeaceModelsEmptyHint: 'The model list has not loaded yet. Click “Refresh models”; if it is still empty, restart DSH. You do not need to sign in again.',
   oaDockWaiting: 'Local queue {count}',
   oaConcurrencyWaiting: '{count} queued',
   oaAccountConcurrencyLive: 'Running {active}/{cap}',

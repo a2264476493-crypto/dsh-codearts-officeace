@@ -37,6 +37,7 @@ import type { CardTab, ClaimResponse, ModelChoice, ModelSelectionDoc, ModelTestR
 import { OFFICEACE_DOCK_REFRESH_EVENT } from './OfficeAceCreditDock.tsx'
 import { OFFICEACE_LOW_BALANCE_THRESHOLD, officeAceBalanceState } from './dock-line.ts'
 import { startPolling } from './live-store.ts'
+import { UpdateNotice, UpdateNotesButton } from './UpdateNotice.tsx'
 import styles from './CodeArtsPluginCard.module.css'
 
 const OFFICEACE_CONCURRENCY_API = '/api/officeace/concurrency'
@@ -1245,6 +1246,7 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
           <span className={styles.nameRow}>
             <span className={styles.name}>{t('oaCardTitle')}</span>
             <span className={styles.version}>v{CODEARTS_VERSION}</span>
+            <UpdateNotesButton t={t} />
           </span>
           <span className={styles.statusLine}>
             <StateDot state={dotState} />
@@ -1260,6 +1262,8 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
           </Button>
         </div>
       </div>
+
+      <UpdateNotice t={t} />
 
       <div className={styles.body}>
         {failed ? (
@@ -1631,6 +1635,9 @@ export function OfficeAceCard({ t }: { t: Translate }): React.ReactElement {
                         : t('optionalModelsAllHint')}
                   </p>
                   <p className={styles.hint}>{t('oaAuditHint')}</p>
+                  {selection.choices.length === 0 && (
+                    <p className={styles.modelsEmptyNotice}>{t('officeaceModelsEmptyHint')}</p>
+                  )}
                   {refreshMsg !== null && <p className={styles.hint}>{refreshMsg}</p>}
                   {auditMsg !== null && <p className={styles.hint}>{auditMsg}</p>}
                   <div className={styles.modelChoices}>

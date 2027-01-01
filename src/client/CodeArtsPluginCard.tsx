@@ -15,6 +15,7 @@ import { dockSnapshot, publishDock, subscribeDock } from './dock-store.ts'
 import { concurrencySnapshot, publishConcurrency, subscribeConcurrency } from './concurrency-store.ts'
 import { latencyP95Label } from './latency-label.ts'
 import { deleteCodeArtsCredential } from './credential-actions.ts'
+import { UpdateNotice, UpdateNotesButton } from './UpdateNotice.tsx'
 import styles from './CodeArtsPluginCard.module.css'
 import {
   CLAIM_ALL,
@@ -1306,6 +1307,7 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
           <span className={styles.nameRow}>
             <span className={styles.name}>{t('cardTitle')}</span>
             <span className={styles.version}>v{CODEARTS_VERSION}</span>
+            <UpdateNotesButton t={t} />
           </span>
           <span className={styles.statusLine}>
             <StateDot state={dotState} />
@@ -1321,6 +1323,8 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
           </Button>
         </div>
       </div>
+
+      <UpdateNotice t={t} />
 
       <div className={styles.body}>
         {status?.piAiError !== undefined && <p className={styles.error}>{status.piAiError}</p>}
