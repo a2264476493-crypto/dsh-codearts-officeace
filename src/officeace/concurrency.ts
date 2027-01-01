@@ -115,6 +115,23 @@ export class OfficeAceConcurrencyLimiter {
     return this.coolingDetails().map(entry => entry.id)
   }
 
+  /**
+   * 与码道 1.4.30 同口径：仅当所有候选启用账号都因**上游限流**冷却时，返回最近恢复时刻；
+   * 本地并发槽位（kind='concurrency'）不算上游限流，任一账号可用即返回 undefined。
+   */
+  rateLimitRetryAt(eligibleIds: readonly string[]): number | undefined {
+    const now = this.now()
+    const ids = [...new Set(eligibleIds.filter(id => id !== ''))]
+    if (ids.length === 0) return undefined
+    let soonest: number | undefined
+    for (const id of ids) {
+      const entry = this.coolUntil.get(id)
+      if (entry === undefined || entry.until <= now || entry.kind === 'concurrency') return undefined
+      if (soonest === undefined || entry.until < soonest) soonest = entry.until
+    }
+    return soonest
+  }
+
   noteUpstreamCap(
     id: string,
     cooldownMs: number = DEFAULT_UPSTREAM_CAP_COOLDOWN_MS,

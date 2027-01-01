@@ -1583,7 +1583,13 @@ describe('officeace concurrency limit', () => {
   })
 
   it('registerOfficeAce seeds catalog from disk snapshot offline and auto-retries failed boot fetch without wiping on empty', async () => {
-    const { writeOfficeAceModelSnapshot, readOfficeAceModelSnapshot } = await import('../src/officeace/store.ts')
+    const {
+      writeOfficeAceModelSnapshot,
+      readOfficeAceModelSnapshot,
+      officeAceModelSnapshotFingerprint,
+    } = await import('../src/officeace/store.ts')
+    const acct = makeAccount('acc-snap')
+    writeOfficeAceAccount(acct)
     writeOfficeAceModelSnapshot({
       rawList: [
         { id: 'glm-5.3-flash', context_length: 131_072 } as never,
@@ -1592,10 +1598,9 @@ describe('officeace concurrency limit', () => {
       rates: { 'glm-5.3-flash': 0.08, 'glm-5.3': 0.79 },
       rules: {},
       savedAt: Date.now(),
+      fingerprint: officeAceModelSnapshotFingerprint([acct]),
     })
-    expect(readOfficeAceModelSnapshot()?.rawList.length).toBe(2)
-    const acct = makeAccount('acc-snap')
-    writeOfficeAceAccount(acct)
+    expect(readOfficeAceModelSnapshot(officeAceModelSnapshotFingerprint([acct]))?.rawList.length).toBe(2)
 
     const realFetch = globalThis.fetch
     let networkUp = false

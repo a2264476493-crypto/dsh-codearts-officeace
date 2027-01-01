@@ -52,6 +52,8 @@ export interface CodeArtsDockFlags {
    * 就已经进入「回复中」—— 这是知情后主动选择的行为，不能默认替用户打开。
    */
   queueWait: boolean
+  /** 传输加密（SM4-GCM）开关，缺省关；仅码道支持的桌面端协议路径生效。 */
+  transportEncrypt?: boolean
 }
 
 /**
@@ -68,4 +70,5 @@ export const DEFAULT_DOCK_FLAGS: CodeArtsDockFlags = {
   autoClaim: false,
   keepAliveDaemon: false,
   queueWait: false,
+  transportEncrypt: false,
 }

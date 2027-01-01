@@ -185,7 +185,7 @@ function mergeTotals(into: UsageTotals, from: UsageTotals): void {
   addTotals(into, from)
 }
 
-/** 逐字段取 max（读路径合并磁盘与内存用；计数器只增不减，max 不会重复计数）。 */
+/** 重复读同一份磁盘账本时保持幂等；内存较新时也不会被旧文件盖回去。 */
 function maxTotals(into: UsageTotals, from: UsageTotals): void {
   into.requests = Math.max(into.requests, from.requests)
   into.promptTokens = Math.max(into.promptTokens, from.promptTokens)
@@ -222,10 +222,10 @@ function mergeDayMax(a: UsageDay, b: UsageDay): UsageDay {
   if (a.ttft !== undefined || b.ttft !== undefined) {
     const left = a.ttft ?? []
     const right = b.ttft ?? []
-    const length = Math.max(left.length, right.length, TTFT_BUCKET_COUNT)
-    const buckets = new Array<number>(length).fill(0)
-    for (let index = 0; index < length; index += 1) buckets[index] = Math.max(left[index] ?? 0, right[index] ?? 0)
-    merged.ttft = buckets
+    merged.ttft = Array.from(
+      { length: Math.max(left.length, right.length, TTFT_BUCKET_COUNT) },
+      (_, index) => Math.max(left[index] ?? 0, right[index] ?? 0),
+    )
   }
   return merged
 }
@@ -248,10 +248,7 @@ function addCounts(a: Record<string, number>, b: Record<string, number>): Record
 }
 
 function mergeInitialDay(disk: UsageDay, local: UsageDay): UsageDay {
-  const merged: UsageDay = {
-    models: addStore(disk.models, local.models),
-    accounts: addStore(disk.accounts, local.accounts),
-  }
+  const merged: UsageDay = { models: addStore(disk.models, local.models), accounts: addStore(disk.accounts, local.accounts) }
   if (disk.hours !== undefined || local.hours !== undefined) merged.hours = addStore(disk.hours ?? {}, local.hours ?? {})
   if (disk.failures !== undefined || local.failures !== undefined) merged.failures = addCounts(disk.failures ?? {}, local.failures ?? {})
   if (disk.failuresByAccount !== undefined || local.failuresByAccount !== undefined) {
@@ -380,6 +377,35 @@ function normalizeBuckets(raw: unknown): number[] | undefined {
   return out.some((count) => count > 0) ? out : undefined
 }
 
+/** 把文件 JSON 规范化成可合并的日账；坏文件返回 undefined，调用方保留内存。 */
+function parseUsageDays(raw: string): Map<string, UsageDay> | undefined {
+  let parsed: Partial<UsageFile>
+  try {
+    parsed = JSON.parse(raw) as Partial<UsageFile>
+  } catch {
+    return undefined
+  }
+  if (parsed.version !== 1 || typeof parsed.days !== 'object' || parsed.days === null) return undefined
+  const days = new Map<string, UsageDay>()
+  for (const [date, day] of Object.entries(parsed.days)) {
+    if (typeof day !== 'object' || day === null) continue
+    const stored = day as UsageDay
+    const restored: UsageDay = {
+      models: normalizeStore(stored.models),
+      accounts: normalizeStore(stored.accounts),
+    }
+    if (stored.hours !== undefined) restored.hours = normalizeStore(stored.hours)
+    const failures = normalizeCounts(stored.failures)
+    if (failures !== undefined) restored.failures = failures
+    const failuresByAccount = normalizeCounts(stored.failuresByAccount)
+    if (failuresByAccount !== undefined) restored.failuresByAccount = failuresByAccount
+    const ttft = normalizeBuckets(stored.ttft)
+    if (ttft !== undefined) restored.ttft = ttft
+    days.set(date, restored)
+  }
+  return days
+}
+
 export interface UsageTrackerOptions {
   /** 账本文件路径；省略则只记在内存里（测试用）。 */
   path?: string
@@ -420,7 +446,7 @@ export class CodeArtsUsageTracker {
     this.path = options.path
     this.now = options.now ?? (() => Date.now())
     this.saveDebounceMs = options.saveDebounceMs ?? 2_000
-    this.read = options.readFile ?? ((path) => readFile(path, 'utf8'))
+    this.read = options.readFile ?? (path => readFile(path, 'utf8'))
     this.write = options.writeFile ?? writeJsonAtomic
   }
 
@@ -433,6 +459,7 @@ export class CodeArtsUsageTracker {
 
   private async loadFromDisk(): Promise<void> {
     if (!this.loaded && !this.disposed) {
+      // 首次读已经在飞时，停用后的最后一次落账仍需接住它，否则空内存会覆盖旧账本。
       const disk = await this.readDiskDays(true)
       if (disk !== undefined) this.mergeInitialDays(disk)
     }
@@ -444,34 +471,15 @@ export class CodeArtsUsageTracker {
     try {
       const raw = await this.read(this.path)
       if (this.disposed && !allowAfterDispose) return undefined
-      let parsed: Partial<UsageFile>
-      try {
-        parsed = JSON.parse(raw) as Partial<UsageFile>
-      } catch {
-        return undefined
-      }
-      if (parsed.version !== 1 || typeof parsed.days !== 'object' || parsed.days === null) return undefined
-      const days = new Map<string, UsageDay>()
-      for (const [date, dayRaw] of Object.entries(parsed.days)) {
-        if (typeof dayRaw !== 'object' || dayRaw === null) continue
-        const stored = dayRaw as UsageDay
-        const restored: UsageDay = { models: normalizeStore(stored.models), accounts: normalizeStore(stored.accounts) }
-        if (stored.hours !== undefined) restored.hours = normalizeStore(stored.hours)
-        const failures = normalizeCounts(stored.failures)
-        if (failures !== undefined) restored.failures = failures
-        const failuresByAccount = normalizeCounts(stored.failuresByAccount)
-        if (failuresByAccount !== undefined) restored.failuresByAccount = failuresByAccount
-        const ttft = normalizeBuckets(stored.ttft)
-        if (ttft !== undefined) restored.ttft = ttft
-        days.set(date, restored)
-      }
-      return days
+      return parseUsageDays(raw)
     } catch {
+      // 账本不存在、暂时不可读或损坏都不影响插件运行，下一轮 reload 再试。
       return undefined
     }
   }
 
   private mergeInitialDays(disk: Map<string, UsageDay>): void {
+    // 首次加载前的内存只会来自本进程新记账，必须与磁盘相加；后续 reload 才用 max 防重复。
     for (const [date, stored] of disk) {
       const memory = this.days.get(date)
       this.days.set(date, memory === undefined ? stored : mergeInitialDay(stored, memory))
@@ -496,10 +504,11 @@ export class CodeArtsUsageTracker {
    */
   async reloadFromDiskMerging(): Promise<void> {
     if (this.path === undefined || this.disposed) return
+    // 初始 load 未完成时不能另起一次读取，否则慢的旧 load 可能最后覆盖新账。
     await this.load()
     if (this.disposed) return
     this.reloading ??= this.readDiskDays()
-      .then((disk) => {
+      .then(disk => {
         if (disk !== undefined) this.mergeDiskDays(disk)
       })
       .finally(() => {
@@ -696,7 +705,7 @@ export class CodeArtsUsageTracker {
     this.saveTimer.unref?.()
   }
 
-  /** 立即落盘（关停时调用，别丢最后几秒的账）。 */
+  /** 立即落盘（常规关停前调用，别丢最后几秒的账）。 */
   async flush(): Promise<void> {
     if (this.disposed) {
       await this.disposing

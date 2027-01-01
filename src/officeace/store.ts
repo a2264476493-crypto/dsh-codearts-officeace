@@ -10,6 +10,7 @@
  */
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { OfficeAceAccount } from './protocol.ts'
@@ -428,18 +429,48 @@ export interface OfficeAceModelSnapshot {
   rates: Record<string, number>
   rules: Record<string, OfficeAceRateRule[]>
   savedAt: number
+  /** 账号集合指纹（哈希，不落原始账号 ID）；账号集合变了旧快照不复用。 */
+  fingerprint?: string
+}
+
+const OFFICEACE_SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000
+
+/** 账号集合指纹：OAuth 账号绑定稳定账号 id（与码道 1.4.30 快照代际口径一致）。 */
+export function officeAceModelSnapshotFingerprint(accounts: readonly OfficeAceAccount[]): string {
+  const ids = [...new Set(accounts.map(officeAceAccountId).filter(id => id !== ''))].sort()
+  return createHash('sha256').update(JSON.stringify(ids)).digest('hex')
+}
+
+/** 快照只允许目录契约字段；上游原始记录里的额外内容不随快照落盘。 */
+function sanitizeSnapshotModel(raw: unknown): GatewayModel | null {
+  if (raw === null || typeof raw !== 'object') return null
+  const source = raw as Record<string, unknown>
+  const id = typeof source.id === 'string' ? source.id.trim() : ''
+  if (id === '') return null
+  const out: GatewayModel = { id }
+  if (typeof source.name === 'string') out.name = source.name
+  for (const key of ['context_length', 'max_input_tokens', 'max_output_tokens'] as const) {
+    const value = source[key]
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = value
+  }
+  if (typeof source.status === 'string') out.status = source.status
+  if (typeof source.version === 'string') out.version = source.version
+  return out
 }
 
 /** 读最近一次成功的模型清单+倍率+分时规则快照（开机/断网时立即恢复目录用）。 */
-export function readOfficeAceModelSnapshot(): OfficeAceModelSnapshot | null {
+export function readOfficeAceModelSnapshot(expectedFingerprint?: string, now: number = Date.now()): OfficeAceModelSnapshot | null {
   try {
     const p = officeAceModelSnapshotPath()
     if (!existsSync(p)) return null
     const raw = JSON.parse(readFileSync(p, 'utf8')) as Partial<OfficeAceModelSnapshot>
+    const savedAt = typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : 0
+    if (savedAt <= 0 || now - savedAt > OFFICEACE_SNAPSHOT_TTL_MS) return null
+    if (expectedFingerprint !== undefined && raw.fingerprint !== expectedFingerprint) return null
     if (!Array.isArray(raw.rawList) || raw.rawList.length === 0) return null
-    const rawList = raw.rawList.filter(
-      (m): m is GatewayModel => Boolean(m && typeof m === 'object' && typeof (m as GatewayModel).id === 'string' && (m as GatewayModel).id.trim() !== ''),
-    )
+    const rawList = raw.rawList
+      .map(sanitizeSnapshotModel)
+      .filter((m): m is GatewayModel => m !== null)
     if (rawList.length === 0) return null
     const rates: Record<string, number> = {}
     if (raw.rates && typeof raw.rates === 'object') {
@@ -449,7 +480,13 @@ export function readOfficeAceModelSnapshot(): OfficeAceModelSnapshot | null {
     if (raw.rules && typeof raw.rules === 'object') {
       for (const [k, v] of Object.entries(raw.rules)) if (Array.isArray(v)) rules[k] = v
     }
-    return { rawList, rates, rules, savedAt: typeof raw.savedAt === 'number' ? raw.savedAt : 0 }
+    return {
+      rawList,
+      rates,
+      rules,
+      savedAt,
+      ...(typeof raw.fingerprint === 'string' ? { fingerprint: raw.fingerprint } : {}),
+    }
   } catch {
     return null
   }
@@ -458,10 +495,12 @@ export function readOfficeAceModelSnapshot(): OfficeAceModelSnapshot | null {
 /** 只在清单非空时原子写入快照，绝不把空列表写进缓存顶掉好数据。 */
 export function writeOfficeAceModelSnapshot(snap: OfficeAceModelSnapshot): void {
   if (!Array.isArray(snap.rawList) || snap.rawList.length === 0) return
+  const rawList = snap.rawList.map(sanitizeSnapshotModel).filter((m): m is GatewayModel => m !== null)
+  if (rawList.length === 0) return
   try {
     const p = officeAceModelSnapshotPath()
     const tmp = `${p}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(snap), { encoding: 'utf8', mode: 0o600 })
+    writeFileSync(tmp, JSON.stringify({ ...snap, rawList }), { encoding: 'utf8', mode: 0o600 })
     renameSync(tmp, p)
   } catch {
     /* 快照写失败不影响当次使用 */

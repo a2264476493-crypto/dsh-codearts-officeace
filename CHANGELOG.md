@@ -3,6 +3,27 @@
 本文件记录本插件的重要改动。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布] - 2027-01-01（同步上游 1.4.28 → 1.4.31 + 果办对齐）
+
+### 同步上游
+
+- **1.4.31 客户端 Node 内置模块误打包**：新增轻量 `src/dock-flags.ts`（类型+默认值），两卡浏览器侧不再从 `web-status.ts` 拉入 OAuth/账号存储/SM4 依赖树；构建产物 `lib/client/index.js` 仅 require `react`、`react/jsx-runtime`、`@deepseek-ai/dsh-client-ui-primitives`，无 `node:`/`process.`。
+- **1.4.28 思考档位与反代 403**：同步上游 `f1b708c`：`carryKnownThinking` 保留已知档位；`/api/codearts/*` 去回环二次门、信任宿主准入；状态/排队/果办轮询 403 指数退避最长 5 分钟，恢复后回原周期。
+- **1.4.30 码道整块同步**：Anthropic Messages 请求/非流式/SSE 双向转换与视觉回落、独立 AK/SK 账号与 SM4-GCM 传输加密、同账号 24h 模型快照（账号/手工 token 代际、原始记录只留内存）、全账号上游限流倒计时、用量账本串行收口/dispose。
+
+### 果办（OfficeAce）对齐
+
+- **Anthropic Messages + 视觉回落**：果办 adapter 默认与码道同用 `anthropic-messages`（可配置回退 `openai-completions`）；officeace shim 新增 `/anthropic/v1/messages`，转 OpenAI 上游后流式/非流式转回 Anthropic，当前轮图片回落真实识图模型、历史图剥离，并避免非流式 usage 重复计数。
+- **模型快照**：果办补 24h 有效期、账号集合 SHA-256 指纹代际、目录契约字段白名单（原始上游附加字段不落盘）；旧快照无指纹/过期/换号不复用。
+- **限流提示**：果办并发限流器新增全启用账号上游限流恢复时刻，`/status` 下发 `rateLimitRetryAt`，浏览器逐秒倒计时并在输入框提示；本地并发满槽不误报。
+- **AK/SK 与 SM4-GCM**：属码道桌面端协议专属；果办为 OAuth 网关（Basic+DPoP），无对应位置，不适用。
+
+### 修复
+
+- **#36 长驻账本周期合并**：码道 `CodeArtsUsageTracker` 同步上游完整实现（初始 load 相加合并、15s `reloadFromDiskMerging` 单飞、幂等 max、`dispose` 等飞读后强制落账）；果办 register 补 15s 周期 reload 并在 release 清理；隔离环境实测 `/status` 外写账本自动更新（码道 +777 tokens、果办 +999 tokens）。
+- **#38 绿叶标**：码道按上游 `hasOffPeakDiscount`（低于 default 档）填充四处发现源、catalog 合并/签名/回填与 selection/badge 透传，模型行渲染 11×11 绿叶；果办判定对齐为「分时系数 < 基准倍率」，与码道共用绿叶及 `存在分时段优惠（不代表当前生效）` tooltip；福利 `x0.00` 不重复标。
+- **果办渠道 0 模型**：网关 `/models` 状态已由 `active` 改为 `enable`/`disable`，旧过滤只认 `active` 把可用模型全部剔除；现兼容 `active`/`enable`，剔除明确停用。实测果办目录恢复 8 个、已选 4 个，底部模型选择器恢复显示。
+
 ## [1.6.0] - 2026-12-29
 
 ### 新增

@@ -2,7 +2,8 @@
  * OfficeAce 本机 loopback shim：给 pi-ai `openai-completions` 用的 OpenAI 兼容端点。
  *
  * 认证：随机 Bearer secret（仅本进程内存，loopback 校验）。
- * 路由：`GET /v1/models`（拉上游实时模型并回灌 catalog）、`POST /v1/chat/completions`。
+ * 路由：`GET /v1/models`（拉上游实时模型并回灌 catalog）、`POST /v1/chat/completions`，
+ * 以及与码道同步的 `POST /anthropic/v1/messages`（转 OpenAI 转发后再转回 Anthropic，含视觉回落）。
  * 多账号与并发：按「当前 active 优先、其余启用账号随后」顺序，在**每账号并发上限**内
  * 分配本地槽位；槽位占用贯穿整个响应流（含 SSE），释放即唤醒本地排队请求；全号满槽时
  * 在本地排队等待（默认最多 90s）而非无节制打上游。401/402/403/429/5xx 换下一个有槽位的账号；
@@ -13,7 +14,7 @@
  * @module dsh-codearts/officeace/shim
  */
 
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import http, { type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { OfficeAceAccount } from './protocol.ts'
 import {
@@ -26,6 +27,16 @@ import {
 import { ensureFresh } from './login.ts'
 import { chatFetch, liveModels, type GatewayModel } from './upstream.ts'
 import { officeAceUsageTracker } from './usage.ts'
+import {
+  AnthropicStreamEncoder,
+  anthropicToOpenaiChat,
+  openaiChatToAnthropic,
+  type AnthropicRequest,
+  type OpenAIChatRequest,
+  type OpenAIChatResponse,
+  type OpenAIChatStreamChunk,
+} from '../anthropic-transform.ts'
+import { applyVisionRouting, DEFAULT_VISION_MODEL, type VisionModelEntry } from '../vision-routing.ts'
 import {
   DEFAULT_OFFICEACE_MAX_CONCURRENT,
   OfficeAceConcurrencyLimiter,
@@ -66,7 +77,13 @@ export interface OfficeAceShimOptions {
   limiter?: OfficeAceConcurrencyLimiter
   /** 本地并发槽位全满时的最长排队毫秒数（默认 90s，测试可调小）。 */
   concurrencyMaxWaitMs?: number
+  /** 当前果办目录（id + 识图能力），给视觉回落选真实识图模型。 */
+  models?: () => readonly VisionModelEntry[]
+  /** 视觉回落目标；缺省用 glm-5.3-flash。 */
+  visionModel?: () => string | undefined
 }
+
+const DEFAULT_OFFICEACE_ANTHROPIC_MODEL = 'glm-5.3-flash'
 
 function isLoopback(req: IncomingMessage): boolean {
   const addr = req.socket.remoteAddress ?? ''
@@ -97,13 +114,57 @@ function scanSseUsageLine(line: string, onUsage: (raw: Record<string, unknown>) 
   }
 }
 
+function anthropicError(status: number, type: string, message: string): { type: 'error'; error: { type: string; message: string } } {
+  return { type: 'error', error: { type, message } }
+}
+
+function anthropicErrorType(status: number): string {
+  if (status === 401) return 'authentication_error'
+  if (status === 403) return 'permission_error'
+  if (status === 404) return 'not_found_error'
+  if (status === 429) return 'rate_limit_error'
+  if (status === 400 || status === 422) return 'invalid_request_error'
+  if (status === 529) return 'overloaded_error'
+  return 'api_error'
+}
+
+function upstreamErrorMessage(status: number, body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown }
+    if (typeof parsed.error === 'object' && parsed.error !== null && typeof parsed.error.message === 'string') {
+      return parsed.error.message
+    }
+    if (typeof parsed.error === 'string') return parsed.error
+    if (typeof parsed.message === 'string') return parsed.message
+  } catch {
+    /* plain text or SSE error body */
+  }
+  return body.trim().slice(0, 500) || `HTTP ${status}`
+}
+
 export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShim {
   const secret = randomBytes(24).toString('hex')
+  const matchesSecret = (presented: string): boolean => {
+    const a = Buffer.from(presented)
+    const b = Buffer.from(secret)
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+  /** OpenAI 路径用 Bearer，Anthropic SDK 走 x-api-key；两条都必须匹配本进程 secret。 */
+  const credentialOk = (req: IncomingMessage): boolean => {
+    const header = req.headers.authorization
+    if (typeof header === 'string') {
+      const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+      if (match !== null && matchesSecret(match[1] as string)) return true
+    }
+    const apiKey = req.headers['x-api-key']
+    return typeof apiKey === 'string' && apiKey.trim() !== '' && matchesSecret(apiKey.trim())
+  }
   const limiter = options.limiter ?? new OfficeAceConcurrencyLimiter({
     getDefaultCap: () => readOfficeAceSettings().maxConcurrentPerAccount ?? DEFAULT_OFFICEACE_MAX_CONCURRENT,
     getOverrides: () => readOfficeAceSettings().maxConcurrentOverrides ?? {},
   })
   const maxWaitMs = options.concurrencyMaxWaitMs ?? 90_000
+  const catalogModels = (): readonly VisionModelEntry[] => options.models?.() ?? []
   let base = ''
   let server: Server | undefined
   const ready = new Promise<void>((resolve, reject) => {
@@ -119,15 +180,20 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
   })
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const isAnthropicPath = (req.url ?? '/').split('?')[0] === '/anthropic/v1/messages'
+      || (req.url ?? '/').split('?')[0] === '/anthropic/v1/messages/'
     try {
       if (!isLoopback(req)) return json(res, 403, { error: 'loopback only' })
-      if (req.headers.authorization !== `Bearer ${secret}`) {
-        return json(res, 401, { error: { code: 'unauthorized', message: 'bad shim token' } })
+      if (!credentialOk(req)) {
+        return json(res, 401, isAnthropicPath
+          ? anthropicError(401, 'authentication_error', 'bad shim token')
+          : { error: { code: 'unauthorized', message: 'bad shim token' } })
       }
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       const account = options.getAccount()
       if (account === undefined) {
-        return json(res, 401, { error: { code: 'not_signed_in', message: 'no OfficeAce account stored; sign in from the OfficeAce card' } })
+        const message = 'no OfficeAce account stored; sign in from the OfficeAce card'
+        return json(res, 401, isAnthropicPath ? anthropicError(401, 'authentication_error', message) : { error: { code: 'not_signed_in', message } })
       }
       if (req.method === 'GET' && url.pathname === '/v1/models') {
         const fresh = await ensureFresh(account, (next) => writeOfficeAceAccount(next, { activate: false }))
@@ -138,9 +204,50 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
           data: models.map((m) => ({ id: m.id, object: 'model', created: 0, owned_by: 'officeace' })),
         })
       }
-      if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
-        const body = await readBody(req)
+      if (req.method === 'POST' && (url.pathname === '/v1/chat/completions' || isAnthropicPath)) {
+        let body = await readBody(req)
         let model = ''
+        let requestedAnthropicModel = ''
+        let anthropicStream = true
+        if (isAnthropicPath) {
+          if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+            return json(res, 415, anthropicError(415, 'invalid_request_error', 'Content-Type must be application/json'))
+          }
+          let parsed: AnthropicRequest
+          try {
+            const candidate: unknown = JSON.parse(body)
+            if (candidate === null || typeof candidate !== 'object' || Array.isArray(candidate)) {
+              throw new Error('body must be a JSON object')
+            }
+            parsed = candidate as AnthropicRequest
+          } catch {
+            return json(res, 400, anthropicError(400, 'invalid_request_error', 'Invalid JSON in request body'))
+          }
+          if (!Array.isArray(parsed.messages)) {
+            return json(res, 400, anthropicError(400, 'invalid_request_error', 'messages must be an array'))
+          }
+          const requested = typeof parsed.model === 'string' ? parsed.model.trim() : ''
+          const clean = requested.replace(/^officeace\//, '')
+          const known = catalogModels().some(m => m.id === clean)
+          const upstreamModel = known ? clean : DEFAULT_OFFICEACE_ANTHROPIC_MODEL
+          requestedAnthropicModel = requested || upstreamModel
+          anthropicStream = parsed.stream === true
+          const converted = anthropicToOpenaiChat({ ...parsed, model: upstreamModel })
+          const routed = applyVisionRouting(converted as unknown as Record<string, unknown>, {
+            models: catalogModels(),
+            visionModel: ((options.visionModel?.() ?? '').trim() || DEFAULT_VISION_MODEL).replace(/^officeace\//, ''),
+            warn: message => options.logger?.warn(`officeace shim: ${message}`),
+          })
+          if (routed !== null) {
+            (converted as unknown as Record<string, unknown>).model = routed.upstreamModel
+            if (routed.imagesStripped) {
+              (converted as unknown as Record<string, unknown>).messages = (
+                routed.body as { messages?: unknown }
+              ).messages
+            }
+          }
+          body = JSON.stringify(converted as OpenAIChatRequest)
+        }
         try {
           model = String((JSON.parse(body) as { model?: unknown }).model ?? '')
         } catch {
@@ -172,12 +279,10 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
           if (slot === null) {
             if (clientClosed) return
             tracker.noteFailure('concurrency_timeout', untriedIds[0])
-            return json(res, 429, {
-              error: {
-                code: 'officeace_concurrency_limit',
-                message: 'OfficeAce 本地并发槽位已满且排队超时（可在设置卡片果办「账号」页调高每账号并发上限）',
-              },
-            })
+            const msg = 'OfficeAce 本地并发槽位已满且排队超时（可在设置卡片果办「账号」页调高每账号并发上限）'
+            return json(res, 429, isAnthropicPath
+              ? anthropicError(429, 'rate_limit_error', msg)
+              : { error: { code: 'officeace_concurrency_limit', message: msg } })
           }
           tried.add(slot.id)
           const rawAcct = untried.find((c) => officeAceAccountId(c) === slot.id) ?? untried[0]
@@ -225,28 +330,42 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
                 continue
               }
               tracker.noteFailure(`http_${upstream.status}`, acctId)
+              const responseBody = isAnthropicPath
+                ? JSON.stringify(anthropicError(
+                  upstream.status,
+                  anthropicErrorType(upstream.status),
+                  upstreamErrorMessage(upstream.status, lastBody),
+                ))
+                : lastBody
               res.writeHead(upstream.status, {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Cache-Control': 'no-store',
                 ...(lastRetryAfter === undefined ? {} : { 'Retry-After': lastRetryAfter }),
               })
-              res.end(lastBody)
+              res.end(responseBody)
               return
             }
 
             // 2xx 拿到流：槽位由外层 finally 在响应流读完/出错/换号后继续或退出时归还。
             tracker.noteRequest(acctId, model)
+            const isAnthropic = isAnthropicPath
+            const jsonMode = isAnthropic && !anthropicStream
+            const encoder = isAnthropic && anthropicStream
+              ? new AnthropicStreamEncoder(requestedAnthropicModel || model)
+              : undefined
             res.writeHead(upstream.status, {
-              'Content-Type': upstream.headers.get('content-type') ?? 'application/json; charset=utf-8',
+              'Content-Type': isAnthropic
+                ? (anthropicStream ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8')
+                : (upstream.headers.get('content-type') ?? 'application/json; charset=utf-8'),
               'Cache-Control': 'no-store',
             })
+            const contentType = upstream.headers.get('content-type') ?? ''
+            const isSse = contentType.toLowerCase().includes('text/event-stream')
+            const decoder = new TextDecoder('utf-8')
+            let lineBuf = ''
+            let jsonBuf = ''
+            let firstChunk = true
             if (upstream.body) {
-              const contentType = upstream.headers.get('content-type') ?? ''
-              const isSse = contentType.toLowerCase().includes('text/event-stream')
-              const decoder = new TextDecoder('utf-8')
-              let lineBuf = ''
-              let jsonBuf = ''
-              let firstChunk = true
               const onUsage = (raw: Record<string, unknown>): void => {
                 tracker.noteUsage(acctId, model, raw)
               }
@@ -263,14 +382,19 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
                     lineBuf += text
                     let nl = lineBuf.indexOf('\n')
                     while (nl >= 0) {
-                      scanSseUsageLine(lineBuf.slice(0, nl), onUsage)
+                      const line = lineBuf.slice(0, nl)
+                      scanSseUsageLine(line, onUsage)
+                      if (encoder !== undefined && !res.writableEnded) {
+                        const out = encoder.pushSseFrame(line)
+                        if (out !== '') res.write(out)
+                      }
                       lineBuf = lineBuf.slice(nl + 1)
                       nl = lineBuf.indexOf('\n')
                     }
                   } else if (jsonBuf.length < 4_000_000) {
                     jsonBuf += text
                   }
-                  res.write(buf)
+                  if (!isAnthropic) res.write(buf)
                 }
               } finally {
                 // 流读完或中途异常退出迭代器后，主动取消上游 body 以免挂起连接。
@@ -283,25 +407,49 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
               const tail = decoder.decode()
               if (isSse) {
                 lineBuf += tail
-                if (lineBuf !== '') scanSseUsageLine(lineBuf, onUsage)
+                if (lineBuf !== '') {
+                  scanSseUsageLine(lineBuf, onUsage)
+                  if (encoder !== undefined && !res.writableEnded) {
+                    const out = encoder.pushSseFrame(lineBuf)
+                    if (out !== '') res.write(out)
+                  }
+                }
               } else if (!res.writableEnded) {
                 jsonBuf += tail
                 try {
                   const parsed = JSON.parse(jsonBuf) as { usage?: Record<string, unknown> | null }
-                  if (parsed.usage) onUsage(parsed.usage)
+                  // Anthropic 非流式在下方统一记账一次，避免同一响应重复计数。
+                  if (!isAnthropic && parsed.usage) onUsage(parsed.usage)
                 } catch {
                   /* 非 JSON 响应忽略 */
                 }
               }
             }
-            if (!res.writableEnded) res.end()
+            if (isAnthropic) {
+              if (jsonMode) {
+                if (!res.writableEnded) {
+                  try {
+                    const parsed = JSON.parse(jsonBuf) as OpenAIChatResponse
+                    if (parsed.usage) tracker.noteUsage(acctId, model, parsed.usage as unknown as Record<string, unknown>)
+                    res.end(JSON.stringify(openaiChatToAnthropic(parsed, requestedAnthropicModel || model)))
+                  } catch {
+                    res.end(JSON.stringify(anthropicError(502, 'api_error', 'Upstream returned an invalid JSON response')))
+                  }
+                }
+              } else if (encoder !== undefined && !res.writableEnded) {
+                res.write(encoder.finalize())
+                res.end()
+              }
+            } else if (!res.writableEnded) res.end()
             return
           } catch (error) {
             if (tried.size < candidates.length && !clientClosed) continue
             tracker.noteFailure('network', acctId)
             if (!res.headersSent) {
               const msg = error instanceof Error ? error.message : String(error)
-              return json(res, 502, { error: { code: 'upstream_network', message: msg } })
+              return json(res, 502, isAnthropicPath
+                ? anthropicError(502, 'api_error', msg)
+                : { error: { code: 'upstream_network', message: msg } })
             }
             return
           } finally {
@@ -311,20 +459,26 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
         }
         if (clientClosed) return
         tracker.noteFailure(`http_${lastStatus}`, acctIdOfLast(candidates))
+        const fallbackBody = isAnthropicPath
+          ? JSON.stringify(anthropicError(lastStatus, anthropicErrorType(lastStatus), upstreamErrorMessage(lastStatus, lastBody)))
+          : lastBody
         res.writeHead(lastStatus, {
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'no-store',
           ...(lastRetryAfter === undefined ? {} : { 'Retry-After': lastRetryAfter }),
         })
-        res.end(lastBody)
+        res.end(fallbackBody)
         return
       }
       json(res, 404, { error: { code: 'not_found', message: `no route ${req.method} ${url.pathname}` } })
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error)
       options.logger?.warn(`officeace shim: ${message}`)
-      if (!res.headersSent) json(res, 502, { error: { code: 'upstream', message } })
-      else res.end()
+      if (!res.headersSent) {
+        json(res, 502, isAnthropicPath
+          ? anthropicError(502, 'api_error', message)
+          : { error: { code: 'upstream', message } })
+      } else res.end()
     }
   }
 

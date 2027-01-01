@@ -420,7 +420,7 @@ describe('DELETE /api/codearts/accounts', () => {
     expect(res.status).toBe(200)
     expect(await store.ids()).toEqual(['uid-b'])
     expect((res.body?.accounts as { id: string }[]).map(a => a.id)).toEqual(['uid-b'])
-  }, 20_000)
+  })
 
   it('rejects a request with no id', async () => {
     const res = await call(routes.get(CODEARTS_ACCOUNTS_PATH)!, 'DELETE', CODEARTS_ACCOUNTS_PATH)
@@ -432,30 +432,7 @@ describe('DELETE /api/codearts/accounts', () => {
     expect(res.status).toBe(405)
   })
 
-  // 改状态的路由：只校验 Host 不够，DNS-rebinding 页面也能把 Host 写成 127.0.0.1。
-  it('rejects a cross-origin request', async () => {
-    await store.upsert(credential('uid-a'))
-    const res = await call(
-      routes.get(CODEARTS_ACCOUNTS_PATH)!,
-      'DELETE',
-      `${CODEARTS_ACCOUNTS_PATH}?id=uid-a`,
-      { origin: 'http://evil.example' },
-    )
-    expect(res.status).toBe(403)
-    expect(await store.ids()).toEqual(['uid-a'])
-  })
-
-  it('rejects a non-loopback Host', async () => {
-    const res = await call(
-      routes.get(CODEARTS_ACCOUNTS_PATH)!,
-      'DELETE',
-      `${CODEARTS_ACCOUNTS_PATH}?id=uid-a`,
-      { host: 'evil.example' },
-    )
-    expect(res.status).toBe(403)
-  })
-
-  it('requires a loopback Origin for the status route too', async () => {
+  it('accepts an admitted same-origin request', async () => {
     const res = await call(routes.get(CODEARTS_ACCOUNTS_PATH)!, 'DELETE', `${CODEARTS_ACCOUNTS_PATH}?id=x`, { origin: LOOPBACK })
     expect(res.status).toBe(200)
   })
@@ -509,18 +486,6 @@ describe('POST /api/codearts/accounts', () => {
     )
     expect(res.status).toBe(400)
   })
-
-  it('rejects a cross-origin request', async () => {
-    await store.upsert(credential('uid-a'))
-    const res = await call(
-      routes.get(CODEARTS_ACCOUNTS_PATH)!,
-      POST,
-      CODEARTS_ACCOUNTS_PATH,
-      { origin: 'https://evil.example', 'content-type': 'application/json' },
-      JSON.stringify({ id: 'uid-a', paused: true }),
-    )
-    expect(res.status).toBe(403)
-  })
 })
 
 describe('GET /api/codearts/doctor', () => {
@@ -571,30 +536,37 @@ describe('GET /api/codearts/status', () => {
     expect((res.body?.accounts as { id: string }[]).map(a => a.id)).toEqual(['uid-a'])
   })
 
-  // issue #25：DSH webserver 绑局域网 IP 时，浏览器发的 Host/Origin 都是那个 IP，
-  // 以前只认回环地址，整组路由 403。信任「连接实际落到的本机地址」即可恢复。
-  it('accepts a LAN-bound request whose Host matches the socket local address', async () => {
+  // issue #35：宿主已按 --trusted-host 完成准入，插件 handler 不再用回环门二次拦截。
+  it('accepts a trusted-domain request admitted by the host', async () => {
     const res = await call(
       routes.get(CODEARTS_STATUS_PATH)!,
       'GET',
       CODEARTS_STATUS_PATH,
-      { host: '192.168.1.5:3080', origin: 'http://192.168.1.5:3080' },
+      { host: 'dsh.example.com', origin: 'https://dsh.example.com' },
       undefined,
-      '192.168.1.5',
+      '127.0.0.1',
     )
     expect(res.status).toBe(200)
   })
 
-  it('still rejects a cross-site Origin even when the Host matches the local address', async () => {
+  it('returns the absolute retry deadline through the host-admitted trusted-domain route', async () => {
+    await store.upsert(credential('uid-a'))
+    const retryAt = Date.now() + 12_345
+    const scoped = mountRoutes({
+      store,
+      models: () => [],
+      rateLimitRetryAt: () => retryAt,
+    })
     const res = await call(
-      routes.get(CODEARTS_STATUS_PATH)!,
-      'GET',
+      scoped.get(CODEARTS_STATUS_PATH)!,
+      GET,
       CODEARTS_STATUS_PATH,
-      { host: '192.168.1.5:3080', origin: 'https://evil.example' },
+      { host: 'dsh.example.com', origin: 'https://dsh.example.com' },
       undefined,
-      '192.168.1.5',
+      '127.0.0.1',
     )
-    expect(res.status).toBe(403)
+    expect(res.status).toBe(200)
+    expect(res.body?.rateLimitRetryAt).toBe(retryAt)
   })
 
   // 底部那一行要把倍率印成**独立的一段**（`Model X · x0.18`），所以模型条目除了带
@@ -604,15 +576,15 @@ describe('GET /api/codearts/status', () => {
     const scoped = mountRoutes({
       store,
       models: () => [
-        { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash · x0.00 · 福利', contextWindow: 1, maxTokens: 1, supportsImages: false },
-        { id: 'GLM-5.2', name: 'GLM-5.2 · x0.70', contextWindow: 1, maxTokens: 1, supportsImages: false, ratio: '0.7x' },
+        { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash · x0.00 · 福利', contextWindow: 1, maxTokens: 1, supportsImages: false, nightDiscount: true },
+        { id: 'GLM-5.2', name: 'GLM-5.2 · x0.70', contextWindow: 1, maxTokens: 1, supportsImages: false, ratio: '0.7x', nightDiscount: true },
         { id: 'Qwen3-VL-235B', name: 'Qwen3-VL-235B', contextWindow: 1, maxTokens: 1, supportsImages: false },
       ],
     })
     const res = await call(scoped.get(CODEARTS_STATUS_PATH)!, 'GET', CODEARTS_STATUS_PATH)
     expect(res.body?.models).toEqual([
       { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash · x0.00 · 福利', ratio: 'x0.00' },
-      { id: 'GLM-5.2', name: 'GLM-5.2 · x0.70', ratio: 'x0.70' },
+      { id: 'GLM-5.2', name: 'GLM-5.2 · x0.70', ratio: 'x0.70', nightDiscount: true },
       { id: 'Qwen3-VL-235B', name: 'Qwen3-VL-235B' },
     ])
     clearBenefitBlocked()
@@ -763,6 +735,7 @@ describe('/api/codearts/dock', () => {
       autoClaim: false,
       keepAliveDaemon: false,
       queueWait: false,
+      transportEncrypt: false,
     })
   })
 
@@ -913,11 +886,6 @@ describe('/api/codearts/dock', () => {
       expect(res.status).toBe(400)
     }
   })
-
-  it('rejects a cross-origin request', async () => {
-    const res = await call(routes.get(CODEARTS_DOCK_PATH)!, GET, CODEARTS_DOCK_PATH, { origin: 'https://evil.example' })
-    expect(res.status).toBe(403)
-  })
 })
 
 // 结束守护进程必须和关开关原子地一起做：只杀进程会留下「开关开着却没进程」的状态，
@@ -973,7 +941,7 @@ describe('POST /api/codearts/keeper/stop', () => {
     expect(res.body?.error).toBe('keeper-control-unavailable')
   })
 
-  it('rejects a GET and a cross-origin request', async () => {
+  it('rejects GET', async () => {
     const scoped = mountRoutes({
       store,
       models: () => [],
@@ -981,9 +949,6 @@ describe('POST /api/codearts/keeper/stop', () => {
       setDock: async () => true,
     })
     expect((await call(scoped.get(CODEARTS_KEEPER_STOP_PATH)!, 'GET', CODEARTS_KEEPER_STOP_PATH)).status).toBe(405)
-    expect((await call(scoped.get(CODEARTS_KEEPER_STOP_PATH)!, POST, CODEARTS_KEEPER_STOP_PATH, {
-      origin: 'https://evil.example',
-    })).status).toBe(403)
   })
 })
 
@@ -1000,11 +965,6 @@ describe('GET /api/codearts/queue', () => {
     const res = await call(routes.get(CODEARTS_QUEUE_PATH)!, 'GET', CODEARTS_QUEUE_PATH)
     expect(res.status).toBe(200)
     expect(res.body?.queue).toEqual([])
-  })
-
-  it('rejects untrusted requests', async () => {
-    const res = await call(routes.get(CODEARTS_QUEUE_PATH)!, 'GET', CODEARTS_QUEUE_PATH, { host: 'evil.example' })
-    expect(res.status).toBe(403)
   })
 })
 
@@ -1122,8 +1082,8 @@ describe('POST /api/codearts/refresh-models', () => {
   })
 
   const benefitCatalog = [
-    { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash · x0.00 · 福利', contextWindow: 128_000, maxTokens: 8_000, supportsImages: true },
-    { id: 'GLM-5.2', name: 'GLM-5.2 · x0.70', contextWindow: 128_000, maxTokens: 8_000, supportsImages: true, ratio: '0.7x' },
+    { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash · x0.00 · 福利', contextWindow: 128_000, maxTokens: 8_000, supportsImages: true, nightDiscount: true },
+    { id: 'GLM-5.2', name: 'GLM-5.2 · x0.70', contextWindow: 128_000, maxTokens: 8_000, supportsImages: true, ratio: '0.7x', nightDiscount: true },
   ]
 
   function refreshHandler(refreshModels?: () => Promise<{ models: number; benefit: number; refreshed: boolean }>): Handler {
@@ -1141,10 +1101,11 @@ describe('POST /api/codearts/refresh-models', () => {
     expect(refreshModels).toHaveBeenCalledOnce()
     expect(res.status).toBe(200)
     expect(res.body).toMatchObject({ ok: true, models: 2, benefit: 1, refreshed: true })
-    const choices = (res.body?.selection as { choices: { id: string; benefit?: boolean; blocked?: boolean; ratio?: string; supportsImages?: boolean; error?: string }[] }).choices
+    const choices = (res.body?.selection as { choices: { id: string; benefit?: boolean; blocked?: boolean; ratio?: string; nightDiscount?: boolean; supportsImages?: boolean; error?: string }[] }).choices
     // 福利模型不论上游给的 credit，倍率一律是 x0.00；普通模型照抄上游。
     expect(choices.find(c => c.id === 'glm-5.3-flash')).toMatchObject({ benefit: true, blocked: false, ratio: 'x0.00' })
-    expect(choices.find(c => c.id === 'GLM-5.2')).toMatchObject({ benefit: false, ratio: 'x0.70' })
+    expect(choices.find(c => c.id === 'glm-5.3-flash')?.nightDiscount).toBeUndefined()
+    expect(choices.find(c => c.id === 'GLM-5.2')).toMatchObject({ benefit: false, ratio: 'x0.70', nightDiscount: true })
     // 识图能力透传给卡片（挂「识图」Tag 用）。
     expect(choices.find(c => c.id === 'GLM-5.2')).toMatchObject({ supportsImages: true })
     // 异常原因透传给卡片（挂「异常」Tag，悬浮显示）。

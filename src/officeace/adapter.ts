@@ -9,12 +9,19 @@
 
 import { createProvider } from '@earendil-works/pi-ai'
 import type { Api, Model, Provider } from '@earendil-works/pi-ai'
+import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy'
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import type { LlmModelInfo, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
-import { REQUEST_IMAGE_BUDGETS, resolveCodeArtsRetryPolicy, thinkingFields } from '../adapter.ts'
+import {
+  DEFAULT_CODEARTS_API_PROTOCOL,
+  REQUEST_IMAGE_BUDGETS,
+  resolveCodeArtsRetryPolicy,
+  thinkingFields,
+  type CodeArtsApiProtocol,
+} from '../adapter.ts'
 import { filterEnabledModels, type CodeArtsCatalog, type CodeArtsModelInfo } from '../catalog.ts'
 import type { OfficeAceShim } from './shim.ts'
 import { OFFICEACE_DISPLAY_NAME, OFFICEACE_PROVIDER } from './protocol.ts'
@@ -45,17 +52,20 @@ const INERT_AUTH = {
   },
 }
 
-function toPiModel(info: CodeArtsModelInfo, baseUrl: string): Model<Api> {
+function toPiModel(info: CodeArtsModelInfo, baseUrl: string, protocol: CodeArtsApiProtocol): Model<Api> {
   const thinking = thinkingFields(info.thinking?.strengths)
   return {
     id: info.id,
     name: info.name,
-    api: 'openai-completions',
+    api: protocol,
     provider: OFFICEACE_PROVIDER,
     baseUrl,
     input: info.supportsImages === true ? (['text', 'image'] as const) : (['text'] as const),
     reasoning: thinking.reasoning,
     ...(thinking.thinkingLevelMap === undefined ? {} : { thinkingLevelMap: thinking.thinkingLevelMap }),
+    ...(protocol === 'anthropic-messages'
+      ? { compat: { forceAdaptiveThinking: true, allowEmptySignature: true } }
+      : {}),
     cost: NO_COST,
     contextWindow: info.contextWindow,
     maxTokens: info.maxTokens,
@@ -66,6 +76,8 @@ export interface OfficeAceAdapterOptions {
   shim: OfficeAceShim
   catalog: CodeArtsCatalog
   enabledModels?: () => readonly string[] | undefined
+  /** 与码道一致的线协议选择；缺省 anthropic-messages，可退回 openai-completions。 */
+  apiProtocol?: CodeArtsApiProtocol
   resolveAttachments?: () => AttachmentStore | undefined
 }
 
@@ -76,10 +88,13 @@ export interface OfficeAceAdapter {
 
 export function createOfficeAceAdapter(options: OfficeAceAdapterOptions): OfficeAceAdapter {
   const { shim, catalog, enabledModels, resolveAttachments } = options
+  const protocol = options.apiProtocol ?? DEFAULT_CODEARTS_API_PROTOCOL
 
   const buildModels = (): Model<Api>[] => {
-    const baseUrl = `${shim.baseUrl()}/v1`
-    return catalog.current().map((info) => toPiModel(info, baseUrl))
+    const baseUrl = protocol === 'anthropic-messages'
+      ? `${shim.baseUrl()}/anthropic`
+      : `${shim.baseUrl()}/v1`
+    return catalog.current().map((info) => toPiModel(info, baseUrl, protocol))
   }
 
   const base = createProvider({
@@ -95,7 +110,7 @@ export function createOfficeAceAdapter(options: OfficeAceAdapterOptions): Office
       },
     },
     models: buildModels(),
-    api: openAICompletionsApi(),
+    api: protocol === 'anthropic-messages' ? anthropicMessagesApi() : openAICompletionsApi(),
   })
 
   const provider: Provider = { ...base, getModels: () => buildModels() }

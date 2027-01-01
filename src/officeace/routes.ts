@@ -98,6 +98,8 @@ export interface OfficeAceRoutesDeps {
   /** 正在冷却避让中的账号 id 列表。 */
   coolingConcurrency?: () => readonly string[]
   coolingConcurrencyDetails?: () => readonly { id: string; kind: string; remainingMs: number }[]
+  /** 全启用账号均在上游限流冷却时的最近恢复时刻。 */
+  rateLimitRetryAt?: () => number | undefined
   claimOne?: (account: OfficeAceAccount, cache: OfficeAceCreditCache) => Promise<OfficeAceClaimOutcome>
   startLogin?: typeof startLogin
   /** 账号新增/删除后回调：用于运行时把果办 provider 暴露/隐藏（无需重启）。 */
@@ -390,6 +392,7 @@ export function statusHandler(deps: OfficeAceRoutesDeps) {
 
     const usageSnap = await (deps.usageSnapshot?.() ?? officeAceUsageSnapshot())
     const richUsage = { ...usageSnap, slots: [] }
+    const rateLimitRetryAt = deps.rateLimitRetryAt?.()
     const modelBadges = choiceList(deps).map(c => ({
       id: c.id,
       name: c.name,
@@ -417,6 +420,7 @@ export function statusHandler(deps: OfficeAceRoutesDeps) {
       writable: true,
       accounts: accountRows(accounts.length > 0 ? accounts : activeAccount !== undefined ? [activeAccount] : [], realActiveId),
       creditsByAccount,
+      ...(rateLimitRetryAt === undefined ? {} : { rateLimitRetryAt }),
       ...(activeCreditState?.phase === 'ok' ? { credits: activeCreditState.value } : {}),
       ...(activeCreditState?.phase === 'error' ? { creditsError: activeCreditState.message } : {}),
       usage: richUsage,

@@ -26,6 +26,8 @@ import {
   readOfficeAceUnavailable,
   readOfficeAceModelSnapshot,
   writeOfficeAceModelSnapshot,
+  officeAceModelSnapshotFingerprint,
+  officeAceAccountId,
   forgetOfficeAceUnavailable,
   touchOfficeAceUnavailable,
 } from './store.ts'
@@ -96,6 +98,8 @@ export interface OfficeAceHandle {
   /** 网关额外型号候选目录（不剔除黑名单，由路由标可用状态展示；倍率同样官方优先、自定义兜底）。 */
   extraCatalog: () => ReturnType<typeof buildOfficeAceCatalog>
   rates: () => Readonly<Record<string, number>>
+  /** 所有启用账号都在上游限流冷却时的最近恢复时刻（epoch ms）。 */
+  rateLimitRetryAt: () => number | undefined
   creditsCache: OfficeAceCreditCache
   /** 运行时把 provider 接进对话/模型选择器（幂等）。用于「无账号时不暴露、登录成功后补注册」。 */
   exposeProvider: () => void
@@ -202,6 +206,10 @@ export async function registerOfficeAce(
   const accountProvider = options.accountProvider ?? readOfficeAceAccount
   const account = accountProvider()
   const creditsCache = options.creditsCache ?? getOfficeAceCreditCache()
+  const snapshotScope = (): string => {
+    const stored = readOfficeAceAccounts()
+    return officeAceModelSnapshotFingerprint(stored.length > 0 ? stored : account === undefined ? [] : [account])
+  }
 
   const catalog = new CodeArtsCatalog()
   let lastRawList: GatewayModel[] = []
@@ -254,7 +262,7 @@ export async function registerOfficeAce(
   })
 
   // 先用上次成功的本地快照同步建目录（断网/刚开机代理未就绪时也能秒出模型列表，不等网络）。
-  const snapshot = readOfficeAceModelSnapshot()
+  const snapshot = readOfficeAceModelSnapshot(snapshotScope())
   if (snapshot !== null) {
     lastRawList = [...snapshot.rawList]
     lastRates = { ...snapshot.rates }
@@ -272,6 +280,7 @@ export async function registerOfficeAce(
       rates: lastRates,
       rules: lastRules,
       savedAt: Date.now(),
+      fingerprint: snapshotScope(),
     })
   }
 
@@ -328,6 +337,7 @@ export async function registerOfficeAce(
       if (Object.keys(lastRates).length > 0) saveSnapshot()
     },
     logger: ctx.logger,
+    models: () => catalog.current(),
   })
   await shim.ready
 
@@ -607,6 +617,11 @@ export async function registerOfficeAce(
         extraRatios: readOfficeAceModelsConfig().extraRatios,
       }),
     rates: () => lastRates,
+    rateLimitRetryAt: () => {
+      const enabled = readOfficeAceAccounts().filter(a => a.enabled !== false)
+      const targets = enabled.length > 0 ? enabled : account === undefined ? [] : [account]
+      return concurrencyLimiter.rateLimitRetryAt(targets.map(officeAceAccountId))
+    },
     creditsCache,
     release,
   }

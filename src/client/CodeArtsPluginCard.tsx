@@ -14,6 +14,7 @@ import { setSettingsEntryWanted, setSidebarPanelWanted } from './panel-switch.ts
 import { dockSnapshot, publishDock, subscribeDock } from './dock-store.ts'
 import { concurrencySnapshot, publishConcurrency, subscribeConcurrency } from './concurrency-store.ts'
 import { latencyP95Label } from './latency-label.ts'
+import { deleteCodeArtsCredential } from './credential-actions.ts'
 import styles from './CodeArtsPluginCard.module.css'
 import {
   CLAIM_ALL,
@@ -68,6 +69,27 @@ interface RefreshModelsResponse {
   message?: string
 }
 
+export function ModelChoiceMeta({
+  choice,
+  t,
+}: {
+  choice: Pick<ModelChoice, 'benefit' | 'ratio' | 'nightDiscount' | 'supportsImages' | 'invokeCount'>
+  t: CodeArtsPluginCardInjected['t']
+}): React.ReactElement | null {
+  const discount = choice.benefit !== true && choice.nightDiscount === true
+  const text = [
+    choice.ratio,
+    choice.supportsImages === true ? t('modelImages') : undefined,
+    choice.invokeCount !== undefined ? t('modelInvoked', { n: choice.invokeCount }) : undefined,
+  ].filter(Boolean).join(' · ')
+  if (!discount && text === '') return null
+  return (
+    <span className={styles.modelMeta}>
+      {discount && <NightDiscountBadge label={t('modelOffPeakDiscount')} hasText={text !== ''} />}
+      {text}
+    </span>
+  )
+}
 const ADD_POINTS_URL =
   'https://console.huaweicloud.com/devcloud/?region=cn-north-4&locale=zh-cn#/subscribe/packageBuy?packageType=codearts_doer_credits_pkg_individual_buy'
 
@@ -75,7 +97,7 @@ const ADD_POINTS_URL =
 const GITHUB_REPO_URL = 'https://github.com/yuxian-yuxian/dsh-codearts-officeace'
 
 /** 「显示」页的开关键（与 CodeArtsDockFlags 一一对应）。 */
-type DockKey = 'credits' | 'queue' | 'sidebar' | 'settingsEntry' | 'modelDetail' | 'autoClaim' | 'keepAliveDaemon' | 'queueWait'
+type DockKey = 'credits' | 'queue' | 'sidebar' | 'settingsEntry' | 'modelDetail' | 'autoClaim' | 'keepAliveDaemon' | 'queueWait' | 'transportEncrypt'
 
 /** GET/POST /api/codearts/dock 的文档（后端契约见 web-status.ts 的 CodeArtsDockFlags）。 */
 interface DockDoc {
@@ -88,6 +110,7 @@ interface DockDoc {
     autoClaim?: boolean
     keepAliveDaemon?: boolean
     queueWait?: boolean
+    transportEncrypt?: boolean
   }
   writable?: boolean
 }
@@ -150,7 +173,6 @@ function doctorHintText(id: string, t: CodeArtsPluginCardInjected['t']): string 
   }
 }
 
-/** 登录前的手动填 token 表单；登录后从「粘贴 Token 添加」展开的也是这一份。 */
 function ManualTokenForm({
   t,
   token,
@@ -193,6 +215,89 @@ function ManualTokenForm({
       <div className={styles.actions}>
         <Button variant="primary" size="sm" type="submit" disabled={busy || token.trim() === ''}>
           {t('saveToken')}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** AK/SK 登录表单：本地保存 AK/SK，与 OAuth 账号共存、各自有启用开关。 */
+function AkskForm({
+  t,
+  accessKeyId,
+  secretAccessKey,
+  securityToken,
+  label,
+  busy,
+  onAccessKeyId,
+  onSecretAccessKey,
+  onSecurityToken,
+  onLabel,
+  onSubmit,
+}: {
+  t: Translate
+  accessKeyId: string
+  secretAccessKey: string
+  securityToken: string
+  label: string
+  busy: boolean
+  onAccessKeyId: (value: string) => void
+  onSecretAccessKey: (value: string) => void
+  onSecurityToken: (value: string) => void
+  onLabel: (value: string) => void
+  onSubmit: (event: React.FormEvent) => void
+}): React.ReactElement {
+  return (
+    <form onSubmit={onSubmit}>
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="codearts-ak">{t('akskAccessKeyLabel')}</label>
+        <Input
+          id="codearts-ak"
+          value={accessKeyId}
+          autoComplete="off"
+          onChange={(e) => onAccessKeyId(e.target.value)}
+          placeholder={t('akskAccessKeyPlaceholder')}
+        />
+      </div>
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="codearts-sk">{t('akskSecretKeyLabel')}</label>
+        <Input
+          id="codearts-sk"
+          type="password"
+          value={secretAccessKey}
+          autoComplete="off"
+          onChange={(e) => onSecretAccessKey(e.target.value)}
+          placeholder={t('akskSecretKeyPlaceholder')}
+        />
+      </div>
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="codearts-st">{t('akskSecurityTokenLabel')}</label>
+        <Input
+          id="codearts-st"
+          type="password"
+          value={securityToken}
+          autoComplete="off"
+          onChange={(e) => onSecurityToken(e.target.value)}
+          placeholder={t('akskSecurityTokenPlaceholder')}
+        />
+      </div>
+      <div className={styles.field}>
+        <label className={styles.fieldLabel} htmlFor="codearts-label">{t('labelLabel')}</label>
+        <Input
+          id="codearts-label"
+          value={label}
+          onChange={(e) => onLabel(e.target.value)}
+          placeholder={t('labelPlaceholder')}
+        />
+      </div>
+      <div className={styles.actions}>
+        <Button
+          variant="primary"
+          size="sm"
+          type="submit"
+          disabled={busy || accessKeyId.trim() === '' || secretAccessKey.trim() === ''}
+        >
+          {t('akskSave')}
         </Button>
       </div>
     </form>
@@ -252,7 +357,9 @@ function CallbackPasteForm({ t, sessionUrl }: { t: Translate; sessionUrl: string
 
 export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.ReactElement {
   const [status, setStatus] = useState<LocalStatus | null>(lastStatusSnapshot)
-  const [token, setToken] = useState('')
+  const [akskAk, setAkskAk] = useState('')
+  const [akskSk, setAkskSk] = useState('')
+  const [akskSt, setAkskSt] = useState('')
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -652,21 +759,28 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
     }
   }, [accountMenuFor])
 
-  async function saveToken(e: React.FormEvent): Promise<void> {
+  async function saveAksk(e: React.FormEvent): Promise<void> {
     e.preventDefault()
     setBusy(true)
     setMsg(null)
     try {
-      const res = await fetch('/api/codearts/token', {
+      const res = await fetch('/api/codearts/aksk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: token.trim(), label: label.trim() || undefined }),
+        body: JSON.stringify({
+          accessKeyId: akskAk.trim(),
+          secretAccessKey: akskSk.trim(),
+          ...(akskSt.trim() === '' ? {} : { securityToken: akskSt.trim() }),
+          ...(label.trim() === '' ? {} : { label: label.trim() }),
+        }),
       })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         setMsg(data.error ?? `HTTP ${res.status}`)
       } else {
-        setToken('')
+        setAkskAk('')
+        setAkskSk('')
+        setAkskSt('')
         setLabel('')
         await refresh()
       }
@@ -677,11 +791,27 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
     }
   }
 
+  async function clearAksk(): Promise<void> {
+    setBusy(true)
+    setMsg(null)
+    try {
+      await deleteCodeArtsCredential('/api/codearts/aksk')
+      await refresh()
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function clearToken(): Promise<void> {
     setBusy(true)
+    setMsg(null)
     try {
-      await fetch('/api/codearts/token', { method: 'DELETE' })
+      await deleteCodeArtsCredential('/api/codearts/token')
       await refresh()
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
@@ -689,9 +819,12 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
 
   async function removeAccount(id: string): Promise<void> {
     setBusy(true)
+    setMsg(null)
     try {
-      await fetch(`/api/codearts/accounts?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+      await deleteCodeArtsCredential(`/api/codearts/accounts?id=${encodeURIComponent(id)}`)
       await refresh()
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
@@ -1242,13 +1375,29 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                       disabled={busy}
                       onClick={() => setManualOpen(open => !open)}
                     >
-                      {t('pasteTokenAdd')}
+                      {t('akskToolbarAdd')}
                     </Button>
                     <Button variant="primary" size="sm" disabled={busy || loginPending} onClick={() => void startOAuthLogin()}>
                       {loginPending ? t('signingIn') : t('addAccount')}
                     </Button>
                   </span>
                 </div>
+
+                {status?.authMode === 'aksk' && status.aksk?.active === true && (
+                  <p className={styles.hint}>{t('akskActiveHint')}</p>
+                )}
+                {(status?.authMode === 'oauth' || status?.authMode === 'mixed')
+                  && status.aksk?.configured === true
+                  && status.aksk.active === true
+                  && (
+                  <p className={styles.hint}>
+                    {t('akskInactiveHint', { ak: status.aksk.accessKeyIdMasked ?? '****' })}
+                    {' '}
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => void clearAksk()}>
+                      {t('akskClear')}
+                    </Button>
+                  </p>
+                )}
 
                 {loginUrl !== null && (
                   <p className={styles.hint}>
@@ -1264,14 +1413,18 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                 )}
                 {manualOpen && (
                   <div className={styles.manualForm}>
-                    <ManualTokenForm
+                    <AkskForm
                       t={t}
-                      token={token}
+                      accessKeyId={akskAk}
+                      secretAccessKey={akskSk}
+                      securityToken={akskSt}
                       label={label}
                       busy={busy}
-                      onToken={setToken}
+                      onAccessKeyId={setAkskAk}
+                      onSecretAccessKey={setAkskSk}
+                      onSecurityToken={setAkskSt}
                       onLabel={setLabel}
-                      onSubmit={(e) => void saveToken(e)}
+                      onSubmit={(e) => void saveAksk(e)}
                     />
                   </div>
                 )}
@@ -1279,6 +1432,7 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                 {/* 每个账号卡片始终展示完整额度与操作信息。 */}
                 <div className={styles.accList}>
                   {accounts.map((account, accountIndex) => {
+                    const isAkskAccount = account.id === 'aksk'
                     const accountLine = accountMeta(account)
                     const credit = creditFor(account.id)
                     const accountCap = concurrencyCaps[account.id] ?? concurrencyDefault
@@ -1300,6 +1454,7 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                           <div className={styles.accWho}>
                             <span className={styles.accountNameRow}>
                               <span className={styles.accountName}>{accountName(account)}</span>
+                              {isAkskAccount && <Tag tone="success">{t('akskTag')}</Tag>}
                               {account.paused && <Tag>{t('accountPaused')}</Tag>}
                               {account.pinned && <Tag tone="success">{t('accountPinned')}</Tag>}
                               {account.stale && <Tag>{t('accountNeedsSignIn')}</Tag>}
@@ -1388,11 +1543,15 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                                 </p>
                               )}
                               <div className={styles.detailFoot}>
+                                {(() => {
+                                  const claimEnabled = account.source === 'oauth' && !account.paused
+                                    && (status?.authMode === 'oauth' || status?.authMode === 'mixed')
+                                  return (
                                 <Button
                                   className={styles.accountActionButton}
                                   variant="primary"
                                   size="sm"
-                                  disabled={claimingId === account.id || claimingId === CLAIM_ALL || claimedToday}
+                                  disabled={!claimEnabled || claimingId === account.id || claimingId === CLAIM_ALL || claimedToday}
                                   onClick={() => void claim(account.id)}
                                 >
                                   {claimingId === account.id || claimingId === CLAIM_ALL
@@ -1401,11 +1560,14 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                                       ? t('claimButtonDone')
                                       : t('claimButton')}
                                 </Button>
+                                  )
+                                })()}
                                 <span className={styles.detailActions}>
                                 {/*
                                   「重新登录」把新凭证写回这一条：以前只有删除，凭证一过期
                                   就只能删掉再加回来，顺序和备注全丢。
                                 */}
+                                {!isAkskAccount && (
                                 <Button
                                   className={styles.accountActionButton}
                                   variant={account.stale ? 'primary' : 'outline'}
@@ -1417,6 +1579,7 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                                     ? t('reloginPending')
                                     : t('accountRelogin')}
                                 </Button>
+                                )}
                                 {/*
                                   置顶/删除是低频动作，删除还不可逆 —— 收进行尾菜单，
                                   免得四个控件挤在名字右边、窄列时换行把信息挤扁。
@@ -1489,9 +1652,12 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                               */}
                               {accountLine !== '' && <span className={styles.accountLineMeta}>{accountLine}</span>}
                               <p className={styles.creditHint}>
-                                {claimResults[account.id] ?? (claimAmount > 0
-                                  ? t('claimHintAmount', { amount: formatCredits(claimAmount) })
-                                  : t('claimHint'))}
+                                {account.source === 'oauth' && !account.paused
+                                  && (status?.authMode === 'oauth' || status?.authMode === 'mixed')
+                                  ? claimResults[account.id] ?? (claimAmount > 0
+                                    ? t('claimHintAmount', { amount: formatCredits(claimAmount) })
+                                    : t('claimHint'))
+                                  : t('akskClaimHint')}
                               </p>
                             </>
                           )}
@@ -1754,33 +1920,7 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
                                 <Tag tone="warning">{t('modelError')}</Tag>
                               </span>
                             )}
-                            {(choice.ratio !== undefined ||
-                              choice.supportsImages === true ||
-                              choice.invokeCount !== undefined ||
-                              (choice.benefit !== true && choice.nightDiscount === true)) && (
-                              <span
-                                className={styles.modelMeta}
-                                title={choice.benefit !== true && choice.nightDiscount === true ? t('modelOffPeakDiscount') : undefined}
-                              >
-                                {choice.benefit !== true && choice.nightDiscount === true && (
-                                  <NightDiscountBadge
-                                    label={t('modelOffPeakDiscount')}
-                                    hasText={choice.ratio !== undefined ||
-                                      choice.supportsImages === true ||
-                                      choice.invokeCount !== undefined}
-                                  />
-                                )}
-                                {[
-                                  choice.ratio,
-                                  choice.supportsImages === true ? t('modelImages') : undefined,
-                                  choice.invokeCount !== undefined
-                                    ? t('modelInvoked', { n: choice.invokeCount })
-                                    : undefined,
-                                ]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </span>
-                            )}
+                            <ModelChoiceMeta choice={choice} t={t} />
                             {draft.includes(choice.id) && (
                               <Button
                                 variant="outline"
@@ -1976,6 +2116,28 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
               </div>
 
               {/*
+                SM4-GCM 传输加密：所有入站协议共用，默认关闭。
+                开启后采用 fail-closed，协商/加密失败会把错误交给用户，不发送明文。
+              */}
+              <div className={styles.section}>
+                <div className={styles.sectionHead}>
+                  <span className={styles.sectionLabel}>{t('displayTransportEncryptTitle')}</span>
+                </div>
+                <p className={styles.hint}>{t('displayTransportEncryptHint')}</p>
+                <div className={styles.choices}>
+                  <div className={styles.choiceRow}>
+                    <Checkbox
+                      className={styles.check}
+                      checked={dock.transportEncrypt === true}
+                      disabled={!dockWritable || dockSavingKeys.has('transportEncrypt')}
+                      onChange={on => void toggleDock('transportEncrypt', on)}
+                      label={t('displayTransportEncryptToggle')}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/*
                 常驻保活：在 DSH 之外起一个后台进程续 refresh_token。
                 和上面几段不同，这一段要显示**进程号**和**结束**按钮 —— 用户必须能确认
                 「它真的在跑」，也必须能亲手停掉一个不经他同意就在系统里活着的进程。
@@ -2084,15 +2246,19 @@ export function CodeArtsPluginCard({ t }: CodeArtsPluginCardInjected): React.Rea
               </div>
             )}
             <details className={styles.manual}>
-              <summary className={styles.manualSummary}>{t('manualToken')}</summary>
-              <ManualTokenForm
+              <summary className={styles.manualSummary}>{t('akskLogin')}</summary>
+              <AkskForm
                 t={t}
-                token={token}
+                accessKeyId={akskAk}
+                secretAccessKey={akskSk}
+                securityToken={akskSt}
                 label={label}
                 busy={busy}
-                onToken={setToken}
+                onAccessKeyId={setAkskAk}
+                onSecretAccessKey={setAkskSk}
+                onSecurityToken={setAkskSt}
                 onLabel={setLabel}
-                onSubmit={(e) => void saveToken(e)}
+                onSubmit={(e) => void saveAksk(e)}
               />
             </details>
           </div>

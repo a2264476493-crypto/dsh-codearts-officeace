@@ -1,0 +1,117 @@
+{
+  "officeModelsRestored": {
+    "status": 200,
+    "modelCount": 8,
+    "modelIds": [
+      "deepseek-v4.1-flash",
+      "deepseek-v4.1-flash-1017",
+      "kimi-k3.1-pro-highspeed",
+      "openpangu-2.1-pro",
+      "kimi-k3",
+      "glm-5.2",
+      "glm-5.3",
+      "glm-5.3-flash"
+    ],
+    "signedIn": true
+  },
+  "codeartsStatus": {
+    "status": 200,
+    "authMode": "oauth",
+    "accounts": 1,
+    "models": 11
+  },
+  "pickerBefore": [
+    "选择模型，当前 DeepSeek-V4.1-Flash-1017 🌿 · x0.18，推理等级 Off"
+  ],
+  "codeartsLeaves": [
+    {
+      "text": "x0.18 · 识图",
+      "title": "存在分时段优惠（不代表当前生效）",
+      "ariaLabel": "存在分时段优惠（不代表当前生效）",
+      "svgWidth": "11",
+      "svgHeight": "11",
+      "fill": "rgb(92,179,0)",
+      "path": "M4 20C6 9 13 3 21 3c-1 9-6 15-17 17Z"
+    },
+    {
+      "text": "x0.18 · 识图 · 已用 0 次",
+      "title": "存在分时段优惠（不代表当前生效）",
+      "ariaLabel": "存在分时段优惠（不代表当前生效）",
+      "svgWidth": "11",
+      "svgHeight": "11",
+      "fill": "rgb(92,179,0)",
+      "path": "M4 20C6 9 13 3 21 3c-1 9-6 15-17 17Z"
+    }
+  ],
+  "codeartsModelSummary": "模型 · 11/11",
+  "officeAceLeaves": [
+    {
+      "text": "x0.18 · 识图",
+      "title": "存在分时段优惠（不代表当前生效）",
+      "ariaLabel": "存在分时段优惠（不代表当前生效）",
+      "svgWidth": "11",
+      "svgHeight": "11",
+      "fill": "rgb(92,179,0)",
+      "path": "M4 20C6 9 13 3 21 3c-1 9-6 15-17 17Z"
+    },
+    {
+      "text": "x0.18 · 识图",
+      "title": "存在分时段优惠（不代表当前生效）",
+      "ariaLabel": "存在分时段优惠（不代表当前生效）",
+      "svgWidth": "11",
+      "svgHeight": "11",
+      "fill": "rgb(92,179,0)",
+      "path": "M4 20C6 9 13 3 21 3c-1 9-6 15-17 17Z"
+    },
+    {
+      "text": "x0.70",
+      "title": "存在分时段优惠（不代表当前生效）",
+      "ariaLabel": "存在分时段优惠（不代表当前生效）",
+      "svgWidth": "11",
+      "svgHeight": "11",
+      "fill": "rgb(92,179,0)",
+      "path": "M4 20C6 9 13 3 21 3c-1 9-6 15-17 17Z"
+    }
+  ],
+  "officeAceModelSummary": "模型 · 4/8",
+  "usageReload": {
+    "codeartsBefore": {
+      "requests": 601,
+      "totalTokens": 131711791
+    },
+    "officeBefore": {
+      "requests": 0,
+      "totalTokens": 0
+    },
+    "codeartsAfter": {
+      "requests": 602,
+      "totalTokens": 131712568,
+      "probe": {
+        "id": "__e2e_sync_codearts__",
+        "totals": {
+          "requests": 1,
+          "promptTokens": 300,
+          "completionTokens": 477,
+          "totalTokens": 777,
+          "cachedTokens": 0,
+          "reasoningTokens": 0
+        }
+      }
+    },
+    "officeAfter": {
+      "requests": 1,
+      "totalTokens": 999,
+      "probe": {
+        "id": "__e2e_sync_officeace__",
+        "totals": {
+          "requests": 1,
+          "promptTokens": 300,
+          "completionTokens": 699,
+          "totalTokens": 999,
+          "cachedTokens": 0,
+          "reasoningTokens": 0
+        }
+      }
+    }
+  }
+}
