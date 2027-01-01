@@ -126,8 +126,23 @@ export async function modelTokenRates(a: OfficeAceAccount, signal?: AbortSignal)
     headers: { 'x-subscription-type': 'v2' },
   })
   const res = await fetch(url, { headers, signal: signal ?? AbortSignal.timeout(15000) })
-  if (!res.ok) throw new Error(`OfficeAce 倍率 HTTP ${res.status}`)
-  const doc: any = await res.json().catch(() => ({}))
+  const rawText = await res.text()
+  let doc: any = {}
+  try {
+    doc = JSON.parse(rawText)
+  } catch {
+    /* 非 JSON 错误页：保留下方状态码 */
+  }
+  if (!res.ok) {
+    const code = String(doc?.error_code ?? '')
+    const msg = String(doc?.error_msg ?? doc?.message ?? rawText.slice(0, 200) ?? '').trim()
+    const error = new Error(
+      `OfficeAce 倍率 HTTP ${res.status}${code ? ` ${code}` : ''}${msg ? `：${msg}` : ''}`,
+    ) as Error & { status?: number; code?: string }
+    error.status = res.status
+    error.code = code
+    throw error
+  }
   const list: any[] = Array.isArray(doc?.models) ? doc.models : []
   const cost: Record<string, number> = {}
   const rules: Record<string, OfficeAceRateRule[]> = {}

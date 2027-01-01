@@ -16,6 +16,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { newDPoPPrivateJWK, signDpopProof, type DPoPPrivateJWK } from '../dpop.ts'
 import { signV4 } from './signer.ts'
+import { officeAceAccountId, readOfficeAceAccounts } from './store.ts'
 import {
   AUTH_BASE,
   CLOUD_BASE,
@@ -218,13 +219,16 @@ export async function refreshAccount(a: OfficeAceAccount): Promise<OfficeAceAcco
   if (!ok || !json?.credentials) {
     const code = String(json?.error_code ?? json?.error ?? status)
     const msg = String(json?.error_msg ?? json?.error_description ?? text.slice(0, 200) ?? '')
+    // 实测 STS 对「已被轮换消费」的令牌也会返回 STS5.1806（历史认为该码只表示过期），
+    // 必须结合文案判定：已被别的实例用掉属于可重读磁盘恢复的并发轮换，不是登录过期。
+    const used = USED_TOKEN_CODES.some((c) => code.includes(c)) || /has been used|already been used/i.test(msg)
+    if (used) {
+      throw Object.assign(new Error(`OfficeAce 刷新令牌已被使用（${code}${msg ? ' · ' + msg : ''}）`), { retryable: true })
+    }
     if (EXPIRED_TOKEN_CODES.some((c) => code.includes(c))) {
       throw Object.assign(new Error(`OfficeAce 刷新令牌已过期（${code}${msg ? ' · ' + msg : ''}），请重新登录`), {
         signIn: 'expired',
       })
-    }
-    if (USED_TOKEN_CODES.some((c) => code.includes(c))) {
-      throw Object.assign(new Error(`OfficeAce 刷新令牌已被使用（${code}）`), { retryable: true })
     }
     throw new Error(`OfficeAce 刷新 token 失败：${code}${msg ? ' · ' + msg : ''}`)
   }
@@ -242,23 +246,47 @@ const refreshing = new Map<string, Promise<OfficeAceAccount>>()
 export async function ensureFresh(
   account: OfficeAceAccount,
   save?: (next: OfficeAceAccount) => void,
+  options?: { force?: boolean },
 ): Promise<OfficeAceAccount> {
-  if (!account.expires || Date.now() < account.expires - EARLY_MS) return account
+  if (options?.force !== true && (!account.expires || Date.now() < account.expires - EARLY_MS)) return account
   if (!account.refresh || !account.dpopPrivateJwk) return account
-  const key = account.refresh
-  let pending = refreshing.get(key)
-  if (pending === undefined) {
-    pending = refreshAccount(account)
-      .then((next) => {
-        save?.(next)
-        return next
-      })
-      .finally(() => refreshing.delete(key))
-    refreshing.set(key, pending)
+  const id = officeAceAccountId(account)
+  const storedOf = (): OfficeAceAccount | undefined =>
+    readOfficeAceAccounts().find((a) => officeAceAccountId(a) === id)
+  const attempt = async (target: OfficeAceAccount): Promise<OfficeAceAccount> => {
+    const key = target.refresh
+    let pending = refreshing.get(key)
+    if (pending === undefined) {
+      pending = refreshAccount(target)
+        .then((next) => {
+          save?.(next)
+          return next
+        })
+        .finally(() => refreshing.delete(key))
+      refreshing.set(key, pending)
+    }
+    return pending
   }
   try {
-    return await pending
-  } catch {
+    // 另一个 DSH 实例可能刚把轮换后的 STS 落盘：直接用磁盘上更新的那份，别拿旧 refresh_token 再刷一次。
+    const stored = storedOf()
+    if (stored !== undefined && (stored.refresh !== account.refresh || stored.expires > account.expires)
+      && stored.expires !== undefined && Date.now() < stored.expires - EARLY_MS && stored.securityToken) {
+      return stored
+    }
+    return await attempt(account)
+  } catch (error: unknown) {
+    // refresh_token 每次轮换：并发下被别的实例用掉（retryable）时，重读磁盘换成它写回的新令牌再试一次。
+    if ((error as { retryable?: boolean })?.retryable === true) {
+      const stored = storedOf()
+      if (stored !== undefined && stored.refresh !== account.refresh) {
+        try {
+          return await attempt(stored)
+        } catch {
+          /* 仍失败：按原逻辑返回旧账号 */
+        }
+      }
+    }
     return account
   }
 }

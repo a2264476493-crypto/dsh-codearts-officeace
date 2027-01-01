@@ -13,6 +13,7 @@ import { CodeArtsCatalog } from '../catalog.ts'
 import { createOfficeAceAdapter } from './adapter.ts'
 import { partitionOfficeAceModels, toCatalogModels } from './catalog.ts'
 import { getOfficeAceCreditCache, claimOfficeAceAccount, type OfficeAceCreditCache } from './credits.ts'
+import { ensureFresh } from './login.ts'
 import { OFFICEACE_DISPLAY_NAME, OFFICEACE_PROVIDER, type OfficeAceAccount } from './protocol.ts'
 import {
   hasOfficeAceNightDiscount,
@@ -33,6 +34,7 @@ import {
   writeOfficeAceModelSnapshot,
   officeAceModelSnapshotFingerprint,
   officeAceAccountId,
+  writeOfficeAceAccount,
   forgetOfficeAceUnavailable,
   touchOfficeAceUnavailable,
 } from './store.ts'
@@ -299,6 +301,9 @@ export async function registerOfficeAce(
     lastExtraList = part.extra
   }
 
+  const withSignedAccount = async (acct: OfficeAceAccount, force = false): Promise<OfficeAceAccount> =>
+    ensureFresh(acct, (next) => writeOfficeAceAccount(next, { activate: false }), { force })
+
   const loadModels = async (acct: OfficeAceAccount): Promise<void> => {
     // 主模型列表 = 官方费率表 ∩ 网关 /models（不写死型号白名单），额外型号留给用户自选。
     const freshRaw = await liveModels(acct)
@@ -310,14 +315,27 @@ export async function registerOfficeAce(
     let freshRules: Record<string, OfficeAceRateRule[]> = lastRules
     let ratesOk = Object.keys(lastRates).length > 0
     try {
-      const table = await modelTokenRates(acct)
+      // 倍率与订阅接口走 STS 临时 AK/SK 签名（/models 走 Basic 不受过期影响）：
+      // 先确保临时凭据新鲜，否则过期后倍率 400、rateSet 为空会把全部模型划到额外型号。
+      const freshAcct = await withSignedAccount(acct)
+      let table: Awaited<ReturnType<typeof modelTokenRates>>
+      try {
+        table = await modelTokenRates(freshAcct)
+      } catch (error: unknown) {
+        // 到期时间未到但被上游判过期（时钟偏差/提前失效）：强制刷新一次再试；其它 400 不盲目刷新。
+        const e = error as { status?: number; code?: string; message?: string }
+        const tokenExpired = e?.status === 400 && (e.code === 'APIG.0602' || /token.*expired|expired.*token/i.test(String(e.message ?? '')))
+        if (!tokenExpired) throw error
+        table = await modelTokenRates(await withSignedAccount(freshAcct, true))
+      }
       if (Object.keys(table.cost).length > 0) {
         freshRates = table.cost
         ratesOk = true
       }
       freshRules = table.rules
-    } catch {
-      /* 倍率拉不到沿用快照/旧值 */
+    } catch (error: unknown) {
+      // 倍率拉不到沿用快照/旧值（只记录不含凭证的摘要）。
+      ctx.logger.warn('dsh-codearts: officeace 模型倍率拉取失败，沿用本地缓存', error instanceof Error ? error.message : String(error))
     }
     applyRawModels(freshRaw, freshRates)
     lastRules = freshRules

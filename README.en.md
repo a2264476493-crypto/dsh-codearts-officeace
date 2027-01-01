@@ -18,7 +18,9 @@ models both offer (GLM, Pangu, Qwen, DeepSeek, …) are usable straight from the
 > this project is based on — also third-party, not a Huawei product): both register the `codearts`
 > provider id and will conflict. Uninstall it before installing this plugin.
 
-## What’s new (v1.7.0)
+## What’s new (v1.7.1)
+
+**v1.7.1 fix**: OfficeAce models were all classified as “Extra gateway models” because the official rate request used an expired STS token (HTTP 400, security token expired). The plugin now refreshes STS before fetching rates and treats a concurrently rotated refresh token as retryable instead of expired.
 
 This update fixes “OfficeAce shows no models”, adds the new DeepSeek-V4.1-Flash-1214 model to switch to, and brings the recent CodeArts improvements to both CodeArts and OfficeAce.
 

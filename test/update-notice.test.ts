@@ -18,7 +18,7 @@ describe('in-plugin release update notice', () => {
   it('shows first, expands in place, and remembers dismissal by current version', async () => {
     const notice = await import('../src/client/UpdateNotice.tsx')
     expect(notice.updateNoticeSnapshot()).toEqual({ version: CODEARTS_VERSION, dismissed: false, open: false })
-    expect(CODEARTS_VERSION).toBe('1.7.0')
+    expect(CODEARTS_VERSION).toBe('1.7.1')
 
     notice.openUpdateNotice()
     expect(notice.updateNoticeSnapshot().open).toBe(true)

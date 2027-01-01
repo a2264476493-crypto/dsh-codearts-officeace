@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fitChatBody } from '../src/officeace/upstream.ts'
+import { fitChatBody, modelTokenRates } from '../src/officeace/upstream.ts'
 import { formatOfficeAceModelName, toCatalogModels } from '../src/officeace/catalog.ts'
 import { hmacHex, signV4, signV11 } from '../src/officeace/signer.ts'
-import { mergeToken } from '../src/officeace/login.ts'
+import { ensureFresh, mergeToken } from '../src/officeace/login.ts'
+import { newDPoPPrivateJWK } from '../src/dpop.ts'
 import type { ControlResult } from '../src/officeace/upstream.ts'
 import {
   accountsHandler,
@@ -305,6 +306,139 @@ describe('officeace mergeToken', () => {
     expect(a.refresh).toBe('r')
     expect(a.expires).toBeGreaterThan(0)
   })
+})
+
+describe('officeace STS refresh before signed rate fetch', () => {
+  it('modelTokenRates surfaces upstream error code and message on non-OK', async () => {
+    const acct = makeAccount('rate-err')
+    const realFetch = globalThis.fetch
+    vi.stubGlobal('fetch', (async (input: unknown) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
+      if (url.includes('127.0.0.1')) return realFetch(input as never)
+      return new Response(JSON.stringify({ error_code: 'APIG.0602', error_msg: 'Bad request: the security token has expired' }), { status: 400 })
+    }) as typeof fetch)
+    try {
+      await expect(modelTokenRates(acct)).rejects.toThrow(/HTTP 400 APIG\.0602.*security token has expired/)
+    } finally {
+      vi.stubGlobal('fetch', realFetch)
+    }
+  })
+
+  it('ensureFresh treats STS5.1806 "has been used" as a concurrent rotation and retries with the rotated token on disk', async () => {
+    const stale = makeAccount('rotate', {
+      expires: Date.now() - 60_000,
+      refresh: 'r1',
+      dpopPrivateJwk: newDPoPPrivateJWK(),
+    })
+    writeOfficeAceAccount(stale)
+    const realFetch = globalThis.fetch
+    const seenBodies: string[] = []
+    vi.stubGlobal('fetch', (async (input: unknown, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
+      if (url.includes('127.0.0.1')) return realFetch(input as never, init)
+      seenBodies.push(String(init?.body ?? ''))
+      if (String(init?.body ?? '').includes('refresh_token=r1')) {
+        // 另一个实例刚完成轮换并落盘：写入新令牌后再回「已被使用」。
+        writeOfficeAceAccount({ ...stale, refresh: 'r2', expires: Date.now() + 3_600_000, securityToken: 'st-rotated' })
+        return new Response(JSON.stringify({ error_code: 'STS5.1806', error_msg: "invalid refresh token: 'the refresh token has been used'" }), { status: 400 })
+      }
+      return new Response(JSON.stringify({
+        credentials: {
+          access_key_id: 'ak-new', secret_access_key: 'sk-new', security_token: 'st-new', project_id: 'proj-1',
+          expiration: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+        },
+        refresh_token: 'r3',
+      }), { status: 200 })
+    }) as typeof fetch)
+    try {
+      const fresh = await ensureFresh(stale, (next) => writeOfficeAceAccount(next, { activate: false }))
+      expect(seenBodies.some(b => b.includes('refresh_token=r1'))).toBe(true)
+      expect(seenBodies.some(b => b.includes('refresh_token=r2'))).toBe(true)
+      expect(fresh.refresh).toBe('r3')
+      expect(fresh.securityToken).toBe('st-new')
+      expect(readOfficeAceAccounts().find(a => a.uid === stale.uid)?.refresh).toBe('r3')
+    } finally {
+      vi.stubGlobal('fetch', realFetch)
+    }
+  })
+
+  it('registerOfficeAce refreshes an expired STS before fetching rates so main models are not all classified as extra', async () => {
+    const acct = makeAccount('acc-sts-expired', {
+      expires: Date.now() - 60_000,
+      securityToken: 'st-old',
+      dpopPrivateJwk: newDPoPPrivateJWK(),
+    })
+    writeOfficeAceAccount(acct)
+    const realFetch = globalThis.fetch
+    let rateCalls = 0
+    let rateSeenToken = ''
+    let tokenCalls = 0
+    vi.stubGlobal('fetch', (async (input: unknown, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
+      if (url.startsWith('http://127.0.0.1:')) return realFetch(input as never, init)
+      if (url.includes('sts.cn-north-4.myhuaweicloud.com')) {
+        tokenCalls += 1
+        return new Response(JSON.stringify({
+          credentials: {
+            access_key_id: 'ak-new', secret_access_key: 'sk-new', security_token: 'st-new', project_id: 'proj-1',
+            expiration: new Date(Date.now() + 24 * 3_600_000).toISOString(),
+          },
+          refresh_token: 'refresh-acc-sts-expired-2',
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.includes('/model-token-rates')) {
+        rateCalls += 1
+        rateSeenToken = String((init?.headers as Record<string, string> | undefined)?.['X-Security-Token'] ?? '')
+        if (rateSeenToken !== 'st-new') {
+          return new Response(JSON.stringify({ error_msg: 'Bad request: the security token has expired', error_code: 'APIG.0602' }), { status: 400 })
+        }
+        return new Response(JSON.stringify({
+          models: [
+            { model_name: 'glm-5.2', cost_coefficient: 0.7 },
+            { model_name: 'deepseek-v4.1-flash-1017', cost_coefficient: 0.18 },
+          ],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.endsWith('/models')) {
+        return new Response(JSON.stringify({ data: [
+          { id: 'glm-5.2', status: 'enable' },
+          { id: 'deepseek-v4.1-flash-1017', status: 'enable' },
+          { id: 'glm-5.4', status: 'enable' },
+        ] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('not found', { status: 404 })
+    }) as typeof fetch)
+
+    const { registerOfficeAce } = await import('../src/officeace/register.ts')
+    const handle = await registerOfficeAce({
+      llm: { registerAdapter: () => () => {}, registerConfigurableProviders: () => () => {} },
+      emit: () => {},
+      logger: { warn: () => {}, error: () => {} },
+      effect: () => {},
+    } as never, { settingsNs: {}, exposeProvider: false, modelRetryDelaysMs: [50, 50] })
+    const waitFor = async (cond: () => boolean, ms = 2000): Promise<void> => {
+      const start = Date.now()
+      while (!cond()) {
+        if (Date.now() - start > ms) throw new Error('waitFor timeout')
+        await new Promise(r => setTimeout(r, 20))
+      }
+    }
+    try {
+      await waitFor(() => handle.mainCatalog().length > 0 || rateCalls > 0)
+      if (rateCalls === 0 || handle.mainCatalog().length === 0) {
+        // 首次若在刷新窗口内失败，自动重试一次后应成功
+        await waitFor(() => handle.mainCatalog().length > 0, 2000)
+      }
+      expect(tokenCalls).toBeGreaterThanOrEqual(1)
+      expect(rateSeenToken).toBe('st-new')
+      expect(handle.mainCatalog().map(m => m.id).sort()).toEqual(['deepseek-v4.1-flash-1017', 'glm-5.2'])
+      expect(handle.extraCatalog().map(m => m.id)).toEqual(['glm-5.4'])
+      expect(readOfficeAceAccounts().find(a => a.uid === acct.uid)?.securityToken).toBe('st-new')
+    } finally {
+      handle.release()
+      vi.stubGlobal('fetch', realFetch)
+    }
+  }, 20_000)
 })
 
 describe('officeace subscription parsing & claim outcome', () => {
