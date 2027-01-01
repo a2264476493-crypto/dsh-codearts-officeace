@@ -346,6 +346,10 @@ export interface OfficeAceSettings {
   maxConcurrentPerAccount?: number
   /** 按账号 id 覆盖并发上限（账号卡步进器写入，立即生效）。 */
   maxConcurrentOverrides?: Record<string, number>
+  /** Anthropic 请求里未知模型的回退目标（缺省 glm-5.3-flash，与码道 anthropicModel 对齐）。 */
+  anthropicModel?: string
+  /** 当前轮图片回落目标识图模型（缺省 glm-5.3-flash，与码道 visionModel 对齐）。 */
+  visionModel?: string
 }
 
 function cleanNumberMap(raw: unknown, max: number): Record<string, number> | undefined {
@@ -377,6 +381,8 @@ export function readOfficeAceSettings(): OfficeAceSettings {
     }
     const concCaps = cleanNumberMap(raw.maxConcurrentOverrides, 128)
     if (concCaps !== undefined) out.maxConcurrentOverrides = concCaps
+    if (typeof raw.anthropicModel === 'string' && raw.anthropicModel.trim() !== '') out.anthropicModel = raw.anthropicModel.trim()
+    if (typeof raw.visionModel === 'string' && raw.visionModel.trim() !== '') out.visionModel = raw.visionModel.trim()
     return out
   } catch {
     return {}

@@ -13,14 +13,14 @@
 
 ### 果办（OfficeAce）对齐
 
-- **Anthropic Messages + 视觉回落**：果办 adapter 默认与码道同用 `anthropic-messages`（可配置回退 `openai-completions`）；officeace shim 新增 `/anthropic/v1/messages`，转 OpenAI 上游后流式/非流式转回 Anthropic，当前轮图片回落真实识图模型、历史图剥离，并避免非流式 usage 重复计数。
+- **Anthropic Messages + 视觉回落**：果办 adapter 默认与码道同用 `anthropic-messages`（可配置回退 `openai-completions`）；officeace shim 新增 `/anthropic/v1/messages`，支持真实 pi-ai 客户端的 `x-api-key`、转 OpenAI 上游后流式/非流式转回 Anthropic，当前轮图片回落真实识图模型、历史图剥离；上游流中异常补 `error` 事件、忽略 `stream:true` 回整包 JSON 时转成等价 SSE，并避免非流式 usage 重复计数。新增可选设置 `anthropicModel`/`visionModel` 与码道回退/视觉目标对齐。
 - **模型快照**：果办补 24h 有效期、账号集合 SHA-256 指纹代际、目录契约字段白名单（原始上游附加字段不落盘）；旧快照无指纹/过期/换号不复用。
 - **限流提示**：果办并发限流器新增全启用账号上游限流恢复时刻，`/status` 下发 `rateLimitRetryAt`，浏览器逐秒倒计时并在输入框提示；本地并发满槽不误报。
 - **AK/SK 与 SM4-GCM**：属码道桌面端协议专属；果办为 OAuth 网关（Basic+DPoP），无对应位置，不适用。
 
 ### 修复
 
-- **#36 长驻账本周期合并**：码道 `CodeArtsUsageTracker` 同步上游完整实现（初始 load 相加合并、15s `reloadFromDiskMerging` 单飞、幂等 max、`dispose` 等飞读后强制落账）；果办 register 补 15s 周期 reload 并在 release 清理；隔离环境实测 `/status` 外写账本自动更新（码道 +777 tokens、果办 +999 tokens）。
+- **#36 长驻账本周期合并**：码道 `CodeArtsUsageTracker` 同步上游完整实现（初始 load 相加合并、15s `reloadFromDiskMerging` 单飞、幂等 max、`dispose` 等飞读后强制落账）；果办 register 补 15s 周期 reload 并在 release 清理、卸载时 `flush()` 末次落账；隔离环境实测 `/status` 外写账本自动更新（码道 +777 tokens、果办 +999 tokens）。
 - **#38 绿叶标**：码道按上游 `hasOffPeakDiscount`（低于 default 档）填充四处发现源、catalog 合并/签名/回填与 selection/badge 透传，模型行渲染 11×11 绿叶；果办判定对齐为「分时系数 < 基准倍率」，与码道共用绿叶及 `存在分时段优惠（不代表当前生效）` tooltip；福利 `x0.00` 不重复标。
 - **果办渠道 0 模型**：网关 `/models` 状态已由 `active` 改为 `enable`/`disable`，旧过滤只认 `active` 把可用模型全部剔除；现兼容 `active`/`enable`，剔除明确停用。实测果办目录恢复 8 个、已选 4 个，底部模型选择器恢复显示。
 

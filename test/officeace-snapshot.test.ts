@@ -7,6 +7,8 @@ import {
   officeAceModelSnapshotFingerprint,
   officeAceModelSnapshotPath,
   readOfficeAceModelSnapshot,
+  readOfficeAceSettings,
+  writeOfficeAceSettings,
   writeOfficeAceModelSnapshot,
 } from '../src/officeace/store.ts'
 
@@ -81,5 +83,11 @@ describe('officeace model snapshot alignment (24h + account fingerprint + saniti
     expect(disk).not.toContain('ratio_display')
     const loaded = readOfficeAceModelSnapshot('fp')
     expect(loaded?.rawList).toEqual([{ id: 'glm-5.2', name: 'GLM-5.2', status: 'enable', context_length: 196_608 }])
+  })
+
+  it('accepts optional Anthropic fallback / vision model settings for parity with CodeArts', () => {
+    expect(readOfficeAceSettings().anthropicModel).toBeUndefined()
+    writeOfficeAceSettings({ anthropicModel: ' glm-5.3-flash ', visionModel: 'glm-5.3-flash' })
+    expect(readOfficeAceSettings()).toMatchObject({ anthropicModel: 'glm-5.3-flash', visionModel: 'glm-5.3-flash' })
   })
 })

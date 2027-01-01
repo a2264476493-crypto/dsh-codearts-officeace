@@ -66,11 +66,13 @@ describe('officeace all-account upstream rate limit countdown', () => {
     process.env.DSH_HOME = dir
     vi.useFakeTimers()
     let spy: ReturnType<typeof vi.spyOn> | undefined
+    let flushSpy: ReturnType<typeof vi.spyOn> | undefined
     try {
       const { officeAceUsageTracker } = await import('../src/officeace/usage.ts')
       const { registerOfficeAce, OFFICEACE_USAGE_RELOAD_INTERVAL_MS } = await import('../src/officeace/register.ts')
       const tracker = officeAceUsageTracker()
       spy = vi.spyOn(tracker, 'reloadFromDiskMerging').mockResolvedValue(undefined)
+      flushSpy = vi.spyOn(tracker, 'flush').mockResolvedValue(undefined)
       const handle = await registerOfficeAce({
         llm: { registerAdapter: () => () => {}, registerConfigurableProviders: () => () => {} },
         logger: { warn: () => {}, error: () => {} },
@@ -83,10 +85,13 @@ describe('officeace all-account upstream rate limit countdown', () => {
       await vi.advanceTimersByTimeAsync(15_000)
       expect(spy).toHaveBeenCalledTimes(2)
       handle.release()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(flushSpy).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(30_000)
       expect(spy).toHaveBeenCalledTimes(2)
     } finally {
       spy?.mockRestore()
+      flushSpy?.mockRestore()
       vi.useRealTimers()
       if (prevHome === undefined) delete process.env.DSH_HOME
       else process.env.DSH_HOME = prevHome

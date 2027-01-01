@@ -338,6 +338,8 @@ export async function registerOfficeAce(
     },
     logger: ctx.logger,
     models: () => catalog.current(),
+    anthropicModel: () => readOfficeAceSettings().anthropicModel,
+    visionModel: () => readOfficeAceSettings().visionModel,
   })
   await shim.ready
 
@@ -426,6 +428,12 @@ export async function registerOfficeAce(
     if (rateRefreshTimer !== undefined) clearInterval(rateRefreshTimer)
     if (modelRefreshTimer !== undefined) clearInterval(modelRefreshTimer)
     if (usageReloadTimer !== undefined) clearInterval(usageReloadTimer)
+    // 卸载时把最后 ≤2s 防抖窗口里的用量立即落盘；保留 tracker 单例供同进程重载后继续使用。
+    try {
+      void officeAceUsageTracker().flush().catch(() => {})
+    } catch {
+      /* ignore */
+    }
     if (blacklistRecheckTimer !== undefined) clearInterval(blacklistRecheckTimer)
     if (blacklistInitialTimer !== undefined) clearTimeout(blacklistInitialTimer)
     try {

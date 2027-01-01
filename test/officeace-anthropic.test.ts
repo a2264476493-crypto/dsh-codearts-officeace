@@ -134,6 +134,77 @@ describe('officeace Anthropic Messages compatibility', () => {
     }
   })
 
+  it('turns an upstream JSON response to a stream request into Anthropic SSE and accounts usage once', async () => {
+    vi.stubGlobal('fetch', (async (input: unknown, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
+      if (url.startsWith('http://127.0.0.1:')) return realFetch(input as never, init)
+      return new Response(JSON.stringify({
+        id: 'chatcmpl-oa-json',
+        model: 'glm-5.2',
+        choices: [{ message: { role: 'assistant', content: '来自JSON' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }) as typeof fetch)
+    const shim = createOfficeAceShim({ getAccount: () => account(), logger: { warn: () => {} } })
+    try {
+      await shim.ready
+      const res = await realFetch(`${shim.baseUrl()}/anthropic/v1/messages`, {
+        method: 'POST',
+        headers: { 'x-api-key': shim.token(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'glm-5.2',
+          max_tokens: 64,
+          messages: [{ role: 'user', content: '你好' }],
+          stream: true,
+        }),
+      })
+      expect(res.status).toBe(200)
+      const text = await res.text()
+      expect(text).toContain('"text":"来自JSON"')
+      expect(text).toContain('event: message_stop')
+      const usage = await officeAceUsageSnapshot()
+      expect(usage.today).toMatchObject({ requests: 1, promptTokens: 7, completionTokens: 3, totalTokens: 10 })
+    } finally {
+      await shim.close()
+    }
+  })
+
+  it('emits an Anthropic error event when the upstream stream breaks mid-response', async () => {
+    vi.stubGlobal('fetch', (async (input: unknown, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
+      if (url.startsWith('http://127.0.0.1:')) return realFetch(input as never, init)
+      const enc = new TextEncoder()
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(enc.encode('data: {"id":"c1","choices":[{"delta":{"content":"半截"},"finish_reason":null}]}\n\n'))
+          setTimeout(() => controller.error(new Error('socket reset')), 10)
+        },
+      })
+      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    }) as typeof fetch)
+    const shim = createOfficeAceShim({ getAccount: () => account(), logger: { warn: () => {} } })
+    try {
+      await shim.ready
+      const res = await realFetch(`${shim.baseUrl()}/anthropic/v1/messages`, {
+        method: 'POST',
+        headers: { 'x-api-key': shim.token(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'glm-5.2',
+          max_tokens: 64,
+          messages: [{ role: 'user', content: '你好' }],
+          stream: true,
+        }),
+      })
+      expect(res.status).toBe(200)
+      const text = await res.text()
+      expect(text).toContain('半截')
+      expect(text).toContain('event: error')
+      expect(text).toContain('socket reset')
+    } finally {
+      await shim.close()
+    }
+  })
+
   it('reroutes a current-turn image from a text-only model to the vision model', async () => {
     const seen: Record<string, unknown>[] = []
     vi.stubGlobal('fetch', (async (input: unknown, init?: RequestInit) => {
@@ -152,17 +223,20 @@ describe('officeace Anthropic Messages compatibility', () => {
       getAccount: () => account(),
       models: () => [
         { id: 'glm-5.2', supportsImages: false },
-        { id: 'glm-5.3-flash', supportsImages: true },
+        { id: 'vision-alt', supportsImages: true },
       ],
+      anthropicModel: () => 'glm-5.2',
+      visionModel: () => 'officeace/vision-alt',
       logger: { warn: () => {} },
     })
     try {
       await shim.ready
+      // 未知模型走 configurable anthropicModel 回退，当前轮图片再经 configurable visionModel 回落。
       const res = await realFetch(`${shim.baseUrl()}/anthropic/v1/messages`, {
         method: 'POST',
         headers: { 'x-api-key': shim.token(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'glm-5.2',
+          model: 'unknown-model',
           max_tokens: 64,
           stream: false,
           messages: [{
@@ -176,7 +250,7 @@ describe('officeace Anthropic Messages compatibility', () => {
       })
       expect(res.status).toBe(200)
       expect(seen).toHaveLength(1)
-      expect(seen[0]?.model).toBe('glm-5.3-flash')
+      expect(seen[0]?.model).toBe('vision-alt')
       expect(JSON.stringify(seen[0]?.messages)).toContain('image_url')
       const body = await res.json() as { content: { type: string; text?: string }[] }
       expect(body.content).toEqual([{ type: 'text', text: '看到了' }])

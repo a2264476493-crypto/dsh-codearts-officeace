@@ -79,6 +79,8 @@ export interface OfficeAceShimOptions {
   concurrencyMaxWaitMs?: number
   /** 当前果办目录（id + 识图能力），给视觉回落选真实识图模型。 */
   models?: () => readonly VisionModelEntry[]
+  /** 未知模型的 Anthropic 回退目标；缺省 glm-5.3-flash（可与码道一样配置）。 */
+  anthropicModel?: () => string | undefined
   /** 视觉回落目标；缺省用 glm-5.3-flash。 */
   visionModel?: () => string | undefined
 }
@@ -229,7 +231,8 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
           const requested = typeof parsed.model === 'string' ? parsed.model.trim() : ''
           const clean = requested.replace(/^officeace\//, '')
           const known = catalogModels().some(m => m.id === clean)
-          const upstreamModel = known ? clean : DEFAULT_OFFICEACE_ANTHROPIC_MODEL
+          const configuredAnthropic = (options.anthropicModel?.() ?? '').trim().replace(/^officeace\//, '')
+          const upstreamModel = known ? clean : configuredAnthropic || DEFAULT_OFFICEACE_ANTHROPIC_MODEL
           requestedAnthropicModel = requested || upstreamModel
           anthropicStream = parsed.stream === true
           const converted = anthropicToOpenaiChat({ ...parsed, model: upstreamModel })
@@ -271,7 +274,9 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
           clientClosed = true
         })
 
+        let activeEncoder: AnthropicStreamEncoder | undefined
         for (;;) {
+          activeEncoder = undefined
           const untried = candidates.filter((c) => !tried.has(officeAceAccountId(c)))
           if (untried.length === 0 || clientClosed) break
           const untriedIds = untried.map((c) => officeAceAccountId(c))
@@ -348,19 +353,20 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
 
             // 2xx 拿到流：槽位由外层 finally 在响应流读完/出错/换号后继续或退出时归还。
             tracker.noteRequest(acctId, model)
+            const contentType = upstream.headers.get('content-type') ?? ''
+            const isSse = contentType.toLowerCase().includes('text/event-stream')
             const isAnthropic = isAnthropicPath
             const jsonMode = isAnthropic && !anthropicStream
             const encoder = isAnthropic && anthropicStream
               ? new AnthropicStreamEncoder(requestedAnthropicModel || model)
               : undefined
+            activeEncoder = encoder
             res.writeHead(upstream.status, {
               'Content-Type': isAnthropic
                 ? (anthropicStream ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8')
                 : (upstream.headers.get('content-type') ?? 'application/json; charset=utf-8'),
               'Cache-Control': 'no-store',
             })
-            const contentType = upstream.headers.get('content-type') ?? ''
-            const isSse = contentType.toLowerCase().includes('text/event-stream')
             const decoder = new TextDecoder('utf-8')
             let lineBuf = ''
             let jsonBuf = ''
@@ -437,19 +443,64 @@ export function createOfficeAceShim(options: OfficeAceShimOptions): OfficeAceShi
                   }
                 }
               } else if (encoder !== undefined && !res.writableEnded) {
+                if (!isSse) {
+                  // 上游忽略 stream:true 返回整包 JSON：转成等价的 Anthropic SSE，不能吐空消息或漏记账。
+                  try {
+                    const parsed = JSON.parse(jsonBuf) as OpenAIChatResponse
+                    if (parsed.usage) tracker.noteUsage(acctId, model, parsed.usage as unknown as Record<string, unknown>)
+                    const choice = parsed.choices?.[0]
+                    const message = choice?.message as unknown as Record<string, unknown> | undefined
+                    const delta: Record<string, unknown> = {}
+                    if (typeof message?.reasoning_content === 'string') delta.reasoning_content = message.reasoning_content
+                    else if (typeof message?.reasoning === 'string') delta.reasoning_content = message.reasoning
+                    if (typeof message?.content === 'string' && message.content !== '') delta.content = message.content
+                    if (Array.isArray(message?.tool_calls)) {
+                      delta.tool_calls = (message.tool_calls as Array<{ id?: string; function?: { name?: string; arguments?: string } }>)
+                        .map((call, index) => ({
+                          index,
+                          ...(typeof call.id === 'string' ? { id: call.id } : {}),
+                          type: 'function',
+                          function: { name: call.function?.name ?? '', arguments: call.function?.arguments ?? '' },
+                        }))
+                    }
+                    const first = encoder.pushChunk({
+                      ...(parsed.id === undefined ? {} : { id: parsed.id }),
+                      ...(parsed.model === undefined ? {} : { model: parsed.model }),
+                      choices: [{ delta, finish_reason: null }],
+                    } as OpenAIChatStreamChunk)
+                    if (first !== '') res.write(first)
+                    const last = encoder.pushChunk({
+                      ...(parsed.id === undefined ? {} : { id: parsed.id }),
+                      ...(parsed.model === undefined ? {} : { model: parsed.model }),
+                      choices: [{ delta: {}, finish_reason: choice?.finish_reason ?? 'stop' }],
+                      ...(parsed.usage === undefined ? {} : { usage: parsed.usage }),
+                    } as OpenAIChatStreamChunk)
+                    if (last !== '') res.write(last)
+                  } catch {
+                    const msg = encoder.emitError('Upstream returned an invalid JSON response', 'api_error')
+                    if (msg !== '') res.write(msg)
+                  }
+                }
                 res.write(encoder.finalize())
                 res.end()
               }
             } else if (!res.writableEnded) res.end()
             return
           } catch (error) {
-            if (tried.size < candidates.length && !clientClosed) continue
+            if (!res.headersSent && tried.size < candidates.length && !clientClosed) continue
             tracker.noteFailure('network', acctId)
             if (!res.headersSent) {
               const msg = error instanceof Error ? error.message : String(error)
               return json(res, 502, isAnthropicPath
                 ? anthropicError(502, 'api_error', msg)
                 : { error: { code: 'upstream_network', message: msg } })
+            }
+            if (!res.writableEnded) {
+              if (activeEncoder !== undefined) {
+                const msg = activeEncoder.handleStreamError(error)
+                if (msg !== '') res.write(msg)
+              }
+              res.end()
             }
             return
           } finally {
